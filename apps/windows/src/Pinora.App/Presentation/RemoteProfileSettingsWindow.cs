@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -7,81 +9,166 @@ namespace Pinora.App.Presentation;
 
 internal sealed class RemoteProfileSettingsWindow : Window
 {
-    public RemoteProfileSettingsWindow(ServiceKind initial = ServiceKind.RemoteOcr)
+    private readonly ServiceKind kind;
+    internal ServiceProfile? Draft { get; private set; }
+    internal Func<string, bool>? ConfirmDelete { get; init; }
+    internal TextBox Address { get; }
+    internal TextBox ModelOrUser { get; }
+    internal ComboBox Target { get; } = new() { Padding = new Thickness(6) };
+    internal CheckBox AutoCopy { get; } = new() { Content = Ui.CopyVerifiedURLOnSuccess };
+    internal Button ApplyDraft { get; } = new() { IsDefault = true };
+    internal Button DeleteProfile { get; } = new();
+    internal TextBlock Status { get; } = new() { TextWrapping = TextWrapping.Wrap };
+
+    internal RemoteProfileSettingsWindow(ServiceKind kind, ServiceProfile? initial)
     {
+        this.kind = kind;
+        Title = kind switch
+        {
+            ServiceKind.RemoteOcr => Ui.RemoteOCR,
+            ServiceKind.RemoteTranslation => Ui.RemoteTranslation,
+            ServiceKind.MicroBin => Ui.Chinese ? "MicroBin 图片分享" : "MicroBin sharing",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        AutomationProperties.SetAutomationId(this, "Profile-" + kind);
         SetResourceReference(StyleProperty, "Dialog");
         SetResourceReference(BackgroundProperty, "Surface");
         DialogLayout.Track(this);
-        Title = Ui.Chinese ? "远程服务配置" : "Remote service profiles";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        Width = 530;
-        SizeToContent = SizeToContent.Height;
+        Width = 510;
+        Height = kind == ServiceKind.RemoteTranslation ? 470 : 420;
+        MinWidth = 340;
+        MinHeight = 260;
 
-        var content = new StackPanel { Margin = new Thickness(16) };
-        Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-        content.Children.Add(new TextBlock
+        var layout = new DockPanel { Margin = new Thickness(18) };
+        Content = layout;
+        var commands = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+        DockPanel.SetDock(commands, Dock.Bottom);
+        layout.Children.Add(commands);
+        if (initial != null)
+        {
+            DeleteProfile.Content = Ui.Chinese ? "删除配置…" : "Delete profile…";
+            DeleteProfile.SetResourceReference(ForegroundProperty, "Warning");
+            DeleteProfile.Click += (_, _) => Delete();
+            commands.Children.Add(DeleteProfile);
+        }
+        commands.Children.Add(new Button { Content = Ui.Close, IsCancel = true, MinWidth = 72 });
+        ApplyDraft.Content = Ui.Chinese ? "应用到草稿" : "Apply to draft";
+        ApplyDraft.SetResourceReference(StyleProperty, "Primary");
+        ApplyDraft.Click += (_, _) => Apply();
+        commands.Children.Add(ApplyDraft);
+
+        AutomationProperties.SetLiveSetting(Status, AutomationLiveSetting.Polite);
+        Status.SetResourceReference(TextBlock.ForegroundProperty, "Warning");
+        DockPanel.SetDock(Status, Dock.Bottom);
+        layout.Children.Add(Status);
+
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+        layout.Children.Add(new ScrollViewer
+        {
+            Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
+        });
+        string scope = kind switch
+        {
+            ServiceKind.RemoteOcr => Ui.Chinese
+                ? "确认后发送当前整张图片。选中文字框不会缩小发送范围。"
+                : "After confirmation the entire image is sent, even if you select only some words.",
+            ServiceKind.RemoteTranslation => Ui.Chinese
+                ? "确认后仅发送输入框中的全部文字和翻译指令，不发送图片。"
+                : "After confirmation only the full input text and translation instructions are sent. No image is sent.",
+            _ => Ui.ReviewTheEntireImageBeforeSharing
+        };
+        panel.Children.Add(new TextBlock { Text = scope, TextWrapping = TextWrapping.Wrap });
+        Address = AddField(panel, Ui.HTTPSBaseURL, initial?.Address, "ProfileAddress");
+        bool upload = kind == ServiceKind.MicroBin;
+        string modelLabel = kind == ServiceKind.RemoteOcr
+            ? (Ui.Chinese ? "视觉模型" : "Vision model") : (Ui.Chinese ? "文本模型" : "Text model");
+        ModelOrUser = AddField(panel, upload ? Ui.AdminUsernameOptional : modelLabel,
+            upload ? initial?.User : initial?.Model, upload ? "ProfileUser" : "ProfileModel");
+        if (kind == ServiceKind.RemoteTranslation)
+        {
+            Target.ItemsSource = ModelClient.Targets.Select(Ui.Choice).ToArray();
+            Target.SelectedIndex = initial?.Target ?? 0;
+            AddControl(panel, Target, Ui.Chinese ? "目标语言" : "Target language", "ProfileTarget");
+        }
+        if (upload)
+        {
+            AutoCopy.Margin = new Thickness(0, 12, 0, 0);
+            AutoCopy.IsChecked = initial?.AutoCopy ?? false;
+            panel.Children.Add(AutoCopy);
+        }
+        var help = new TextBlock
         {
             Text = Ui.Chinese
-                ? "这里仅管理端点配置，不发送图片。密钥和密码仍在各服务的工作窗口单独管理。"
-                : "Manage endpoints without sending images. API keys and passwords stay in their service windows.",
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 12)
-        });
-        var tabs = new TabControl();
-        content.Children.Add(tabs);
-        foreach (var kind in new[] { ServiceKind.RemoteOcr, ServiceKind.MicroBin })
-        {
-            var tab = BuildProfile(kind, kind == ServiceKind.RemoteOcr ? Ui.RemoteOCR : "MicroBin");
-            AutomationProperties.SetAutomationId(tab, "Profile-" + kind);
-            tabs.Items.Add(tab);
-            if (initial == kind) tabs.SelectedItem = tab;
-        }
-        content.Children.Add(new Button
-        {
-            Content = Ui.Close, IsCancel = true, MinWidth = 84, HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 12, 0, 0)
-        });
-        Loaded += (_, _) => ((TabItem)tabs.SelectedItem).Focus();
-    }
-
-    private TabItem BuildProfile(ServiceKind kind, string title)
-    {
-        bool upload = kind == ServiceKind.MicroBin;
-        var panel = new StackPanel { Margin = new Thickness(12) };
-        var address = AddField(panel, Ui.Chinese ? "HTTPS 基础地址" : "HTTPS base URL");
-        var modelOrUser = AddField(panel, upload
-            ? (Ui.Chinese ? "用户名（可选）" : "Username (optional)")
-            : (Ui.Chinese ? "模型" : "Model"));
-        var autoCopy = new CheckBox
-        {
-            Content = Ui.Chinese ? "上传成功后自动复制回执" : "Copy receipt after successful upload",
-            Visibility = upload ? Visibility.Visible : Visibility.Collapsed,
-            Margin = new Thickness(0, 6, 0, 6)
+                ? "返回设置并保存后生效。更换地址或账户会保留原凭据。如需删除，请在对应窗口使用原地址和账户选择“忘记”。"
+                : "Save in Settings to apply. Changing the address or account keeps the old credentials. To remove them, choose Forget in the service window with the original address and account.",
+            Margin = new Thickness(0, 14, 0, 0), TextWrapping = TextWrapping.Wrap
         };
-        panel.Children.Add(autoCopy);
-        var commands = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        panel.Children.Add(commands);
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        panel.Children.Add(status);
-        ProfileCommands.Add(this, commands, status, kind,
-            () => upload ? new(kind, address.Text.Trim(), User: modelOrUser.Text.Trim(), AutoCopy: autoCopy.IsChecked == true)
-                : new(kind, address.Text.Trim(), modelOrUser.Text.Trim()),
-            profile =>
-            {
-                address.Text = profile.Address;
-                modelOrUser.Text = upload ? profile.User : profile.Model;
-                autoCopy.IsChecked = profile.AutoCopy;
-            });
-        return new TabItem { Header = title, Content = panel };
+        help.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        panel.Children.Add(help);
+        Loaded += (_, _) => Address.Focus();
     }
 
-    private static TextBox AddField(Panel panel, string caption)
+    private void Apply()
     {
-        var field = new TextBox { Padding = new Thickness(6) };
-        panel.Children.Add(new Label { Content = caption, Target = field });
-        panel.Children.Add(field);
+        var profile = kind == ServiceKind.MicroBin
+            ? new ServiceProfile(kind, Address.Text.Trim(), User: ModelOrUser.Text, AutoCopy: AutoCopy.IsChecked == true)
+            : new ServiceProfile(kind, Address.Text.Trim(), ModelOrUser.Text.Trim(),
+                Target: kind == ServiceKind.RemoteTranslation ? Target.SelectedIndex : 0);
+        try
+        {
+            _ = profile.Encode(kind);
+        }
+        catch (ArgumentException)
+        {
+            try { _ = new RemoteEndpoint(profile.Address); }
+            catch (ArgumentException)
+            {
+                Invalid(Address, Ui.Chinese ? "请填写 HTTPS 基础地址，不含凭据、查询参数或 /chat/completions。"
+                    : "Enter an HTTPS base URL without credentials, a query or /chat/completions.");
+                return;
+            }
+            Invalid(ModelOrUser, kind == ServiceKind.MicroBin
+                ? (Ui.Chinese ? "用户名不能含冒号或控制字符，最多 256 字节。" : "Use up to 256 bytes without colons or control characters.")
+                : (Ui.Chinese ? "请输入模型名称，最多 192 字节，不能含控制字符。" : "Enter a model name of up to 192 bytes without control characters."));
+            return;
+        }
+        Draft = profile;
+        DialogResult = true;
+    }
+
+    private void Invalid(TextBox field, string message)
+    {
+        Status.Text = message;
+        field.Focus();
+        field.SelectAll();
+        field.BringIntoView();
+    }
+
+    private void Delete()
+    {
+        string prompt = Ui.Chinese
+            ? $"从草稿中删除“{Title}”配置？在设置中保存后生效。已存的密钥和密码会保留。"
+            : $"Remove the {Title} profile from this draft? Save in Settings to apply. Stored keys and passwords will be kept.";
+        bool confirmed = ConfirmDelete?.Invoke(prompt) ??
+            MessageBox.Show(this, prompt, Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        if (confirmed && IsVisible) DialogResult = true;
+    }
+
+    private static TextBox AddField(Panel panel, string caption, string? value, string id)
+    {
+        var field = new TextBox { Text = value ?? "", Padding = new Thickness(6) };
+        AddControl(panel, field, caption, id);
         return field;
+    }
+
+    private static void AddControl(Panel panel, Control field, string caption, string id)
+    {
+        AutomationProperties.SetName(field, caption);
+        AutomationProperties.SetAutomationId(field, id);
+        panel.Children.Add(new Label { Content = caption, Target = field, Padding = new Thickness(0, 12, 0, 5) });
+        panel.Children.Add(field);
     }
 }
