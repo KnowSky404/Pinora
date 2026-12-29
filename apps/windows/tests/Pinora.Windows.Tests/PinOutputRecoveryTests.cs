@@ -67,6 +67,7 @@ public sealed class PinOutputRecoveryTests
             var previous = Enumerable.Range(0, 12)
                 .Select(_ => pins.Add(new Whiteboard(32, 24, false).Create(), point)).ToArray();
             previous[0].Hide();
+            previous[1].Topmost = false;
             previous[^1].WindowState = WindowState.Maximized;
             Assert.True(previous[^1].Topmost);
             var stack = PinDesktop.Stack();
@@ -85,7 +86,7 @@ public sealed class PinOutputRecoveryTests
                 StylesChanged = _ => { styleWrites++; return Task.FromException(styleFailure); },
                 ShowSaveDialog = dialog =>
                 {
-                    Assert.All(previous, p => Assert.False(p.IsVisible));
+                    Assert.All(previous, p => Assert.Equal(p == previous[1], p.IsVisible));
                     saves++;
                     dialog.FileName = Path.Combine(folder.FullName, "crop.png");
                     return true;
@@ -95,7 +96,7 @@ public sealed class PinOutputRecoveryTests
             var selection = new Selection(new(0, 0, 64, 48), point, CaptureAction.Pin) { FromDesktop = true };
             void Open() => Recover(controller, selection, source, editor =>
             {
-                Assert.All(previous, p => Assert.False(p.IsVisible));
+                Assert.All(previous, p => Assert.Equal(p == previous[1], p.IsVisible));
                 Assert.Same(source, editor.Layer.FlattenAsync(default).GetAwaiter().GetResult());
                 Assert.Contains(Ui.Chinese ? "贴图失败" : "Pin failed", editor.Status.Text);
                 Assert.Contains(Ui.Chinese ? "复制或保存" : "copy or save", editor.Status.Text);
