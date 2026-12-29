@@ -31,6 +31,7 @@ public sealed class CaptureAppearanceTests : IDisposable
             Export = new(12, 4, "#123456", 6, "#0000FF", 75, "#4080FF"), RememberStyles = true
         };
         prefs.Save(FileName);
+        Assert.DoesNotContain("\"valid\"", File.ReadAllText(FileName));
         var read = CapturePreferences.Read(FileName);
         Assert.Equal(prefs, read);
         read.SaveStyles(FileName, new() { ["Arrow"] = new(1) });
