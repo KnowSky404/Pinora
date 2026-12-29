@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -37,24 +36,24 @@ public sealed class PinCopyLifetimeTests
             var editor = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
 
             Click(editor.CopyCommand);
-            Until(() => editor.IsEnabled);
+            StaThread.Until(() => editor.IsEnabled);
             Assert.Empty(outputs);
             Assert.Single(attempts);
             Assert.True(editor.IsVisible);
 
             Click(editor.SaveCommand);
-            Until(() => editor.IsEnabled);
+            StaThread.Until(() => editor.IsEnabled);
             Assert.Equal(CaptureAction.Save, Assert.Single(outputs));
             Assert.Single(attempts);
 
             Click(editor.CopyCommand);
-            Until(() => attempts.Count == 2);
+            StaThread.Until(() => attempts.Count == 2);
             var pending = attempts[1];
             Assert.False(pending.IsCancellationRequested);
             Assert.False(editor.IsEnabled);
             editor.Close();
             Assert.True(pending.IsCancellationRequested);
-            Until(() => editor.IsEnabled);
+            StaThread.Until(() => editor.IsEnabled);
             Assert.Equal(CaptureAction.Save, Assert.Single(outputs));
             Assert.Equal(2, attempts.Count);
         }
@@ -62,12 +61,4 @@ public sealed class PinCopyLifetimeTests
     });
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-
-    private static void Until(Func<bool> complete)
-    {
-        var timer = Stopwatch.StartNew();
-        while (!complete() && timer.Elapsed < TimeSpan.FromSeconds(8))
-            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-        Assert.True(complete());
-    }
 }
