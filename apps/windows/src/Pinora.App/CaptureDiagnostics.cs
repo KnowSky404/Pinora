@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.Tracing;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 
 namespace Pinora.App;
 
@@ -65,10 +66,11 @@ internal sealed class CaptureDiagnostics : EventListener
         lock (entries) return entries.ToArray();
     }
 
-    internal static void Export(string destination, string version, string[] snapshot)
+    internal static void Export(SaveTarget destination, string version, string[] snapshot, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var header = $"Pinora {version} | Windows {Environment.OSVersion.Version} | UTC";
-        var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".pinora-{Guid.NewGuid():N}.tmp");
+        var temporary = Path.Combine(Path.GetDirectoryName(destination.FileName)!, $".pinora-{Guid.NewGuid():N}.tmp");
         bool created = false;
         try
         {
@@ -79,7 +81,8 @@ internal sealed class CaptureDiagnostics : EventListener
                 writer.WriteLine(header);
                 foreach (var line in snapshot) writer.WriteLine(line);
             }
-            File.Move(temporary, destination, overwrite: true);
+            token.ThrowIfCancellationRequested();
+            destination.Commit(temporary);
             created = false;
         }
         finally
