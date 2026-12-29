@@ -1,5 +1,8 @@
 using System.IO;
 using Pinora.App;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
 using Xunit;
 
 namespace Pinora.Windows.Tests;
@@ -10,6 +13,37 @@ public class DiagnosticsCollection;
 [Collection("Capture diagnostics")]
 public class CaptureDiagnosticsTests
 {
+    [Fact]
+    public async Task QuickSaveAndLogExportDoNotExposeTheDestination()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var log = new CaptureDiagnostics { Recording = true };
+            var notices = new List<string>();
+            var controller = new CaptureController(new PinWindows(), (_, error) => throw error, notices.Add)
+            {
+                Preferences = new CapturePreferences(OutputNameTemplate: "private_marker_42",
+                    SaveDirectory: folder.FullName)
+            };
+            System.Windows.Media.Imaging.BitmapSource source = null!;
+            await StaThread.Run(() => source = new Whiteboard(12, 16, false).Create());
+            Assert.True(await controller.Output(new Selection(new(0, 0, 12, 16), default, CaptureAction.QuickSave),
+                source, default));
+            Assert.True(File.Exists(controller.LastQuickSave));
+            string file = Path.Combine(folder.FullName, "events.log");
+            CaptureDiagnostics.Export(file, "test", log.Snapshot());
+            string report = File.ReadAllText(file);
+            Assert.Contains("SaveCompleted", report);
+            foreach (string text in new[] { report, Assert.Single(notices) })
+            {
+                Assert.DoesNotContain("private_marker_42", text);
+                Assert.DoesNotContain(folder.Name, text);
+            }
+        }
+        finally { folder.Delete(true); }
+    }
+
     [Fact]
     public void OnlyExplicitlyEnabledCaptureEventsAreKept()
     {
