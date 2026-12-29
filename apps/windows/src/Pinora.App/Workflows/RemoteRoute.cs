@@ -81,7 +81,7 @@ internal sealed class RemoteRoute
         if (RemoteProxy.IsManual(mode))
         {
             if (proxy == null) throw new RouteUnavailableException();
-            fixedProxy = new FixedProxy(proxy.Address, proxy.UsesPassword ? proxy.Credentials(read) : null);
+            fixedProxy = new FixedProxy(proxy.Address, proxy.Credentials(read));
         }
         return new()
         {

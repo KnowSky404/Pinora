@@ -7,21 +7,29 @@ namespace Pinora.App.Presentation;
 
 internal static class TransferSummary
 {
-    internal static string Connection(ProxyMode mode, Uri? address = null)
+    internal static string Connection(ProxyMode mode, Uri? address = null, bool usesPassword = false)
     {
         if (mode == ProxyMode.Direct) return Ui.Chinese ? "直连" : "Direct connection";
         if (mode == ProxyMode.System) return Ui.Chinese ? "跟随系统，可能按系统或环境规则直连"
             : "System default, may connect directly under system or environment rules";
-        string protocol = mode == ProxyMode.Socks5 ? "SOCKS5" : "HTTP";
+        string protocol = mode switch
+        {
+            ProxyMode.Https => "HTTPS",
+            ProxyMode.Socks5 => "SOCKS5",
+            ProxyMode.Http => "HTTP",
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
         string endpoint = address == null ? "" : $" · {address.Host}:{address.Port}";
-        return Ui.Chinese ? $"手动 {protocol} 代理{endpoint}（失败不直连）"
-            : $"Manual {protocol} proxy{endpoint} (no direct fallback)";
+        string auth = usesPassword ? Ui.Chinese ? " · 按需使用已保存的代理密码（Basic）"
+            : " · Saved proxy password on request (Basic)" : "";
+        return Ui.Chinese ? $"手动 {protocol} 代理{endpoint}{auth}（失败不直连）"
+            : $"Manual {protocol} proxy{endpoint}{auth} (no direct fallback)";
     }
 
     internal static string Route(RemoteRoute? route)
     {
         if (route == null) return "";
-        var path = Connection(route.Mode, route.ProxyAddress);
+        var path = Connection(route.Mode, route.ProxyAddress, route.UsesProxyPassword);
         if (route.Mode == ProxyMode.Direct) return path + "\n";
         return path + (Ui.Chinese ? "\n代理可见目标主机，受信任的 TLS 检查代理可能读取内容。\n"
             : "\nProxies see the destination host. Trusted TLS inspection proxies may read the content.\n");
@@ -37,7 +45,7 @@ internal static class TransferSummary
             405 or 501 => Ui.Chinese ? "该地址不支持 HEAD，可在工作窗口单独测试模型。" : "HEAD unsupported. Test the model separately in its window.",
             _ => HttpHint(result.Status.Value)
         };
-        string scope = Ui.Chinese ? "未验证凭据、模型或上传权限。" : "Credentials, models and upload permissions were not tested.";
+        string scope = Ui.Chinese ? "未验证服务凭据、模型或上传权限。" : "Service credentials, models and upload permissions were not tested.";
         return (Ui.Chinese ? $"收到响应 · HTTP {result.Status}。" : $"Response received · HTTP {result.Status}. ") + hint + " " + scope;
     }
 
@@ -59,9 +67,18 @@ internal static class TransferSummary
         if (result.Outcome == RemoteOutcome.Tunnel && result.Status is int tunnelCode)
             return Ui.Chinese ? $"代理隧道连接失败（HTTP {tunnelCode}），请检查代理访问规则。"
                 : $"Proxy tunnel failed (HTTP {tunnelCode}). Check proxy access rules.";
+        if (result.Status == 407 && mode == ProxyMode.Https)
+            return Ui.Chinese ? "HTTP 407 · 请核对已保存的代理账户、密码及代理是否支持 Basic 认证。"
+                : "HTTP 407 · Check the saved proxy account and password, and that the proxy supports Basic.";
         if (result.Status is int code) return $"HTTP {code} · {HttpHint(code)}";
         return result.Outcome switch
         {
+            RemoteOutcome.ProxyPassword => Ui.Chinese
+                ? "无法读取代理密码。请到「网络与代理」核对账户并保存代理密码。"
+                : "Proxy password unavailable. Check the account and save the password in Network & proxy.",
+            RemoteOutcome.Certificate when mode == ProxyMode.Https => Ui.Chinese
+                ? "TLS 连接失败，请检查代理和目标服务的证书、主机名与系统时间。"
+                : "TLS failed. Check the proxy and service certificates, hostnames and system time.",
             RemoteOutcome.Tunnel when mode == ProxyMode.Socks5 =>
                 Ui.Chinese ? "SOCKS5 隧道连接失败。请检查代理端口、目标是否可达及代理是否允许无认证连接。"
                     : "SOCKS5 tunnel failed. Check the port, destination access and whether the proxy allows anonymous connections.",
@@ -69,7 +86,7 @@ internal static class TransferSummary
                 : "Proxy tunnel failed. Check the port and authentication requirements (407).",
             RemoteOutcome.Certificate => Ui.Chinese ? "TLS 连接失败，请检查证书信任和系统时间。" : "TLS failed. Check certificate trust and system time.",
             RemoteOutcome.Dns => Ui.Chinese ? "无法解析主机名，请检查地址和 DNS。" : "Name resolution failed. Check the host and DNS.",
-            RemoteOutcome.Connection when mode is ProxyMode.Http or ProxyMode.Socks5 =>
+            RemoteOutcome.Connection when mode is { } value && RemoteProxy.IsManual(value) =>
                 Ui.Chinese ? "连接失败，请检查代理进程、主机、端口和服务。未改用直连。"
                     : "Connection failed. Check the proxy process, host, port and service. No direct fallback.",
             RemoteOutcome.Connection => Ui.Chinese ? "连接失败，请检查网络及服务地址。" : "Connection failed. Check your network and service URL.",

@@ -208,7 +208,9 @@ public partial class PreferencesWindow
                 UpdateConnection.Text = ReviewNetwork;
             else
             {
-                UpdateConnection.Text = "api.github.com · " + TransferSummary.Connection(saved.Resolve(saved.Updates));
+                var mode = saved.Resolve(saved.Updates);
+                UpdateConnection.Text = "api.github.com · " + TransferSummary.Connection(mode,
+                    usesPassword: mode == ProxyMode.Https && saved.User.Length > 0);
                 CheckUpdate.IsEnabled = true;
             }
         }).ConfigureAwait(false);
@@ -261,8 +263,8 @@ public partial class PreferencesWindow
                     UpdateConnection.Text = ReviewNetwork;
                     return;
                 }
-                if (diagnostic.Outcome is RemoteOutcome.ProxyAuth or RemoteOutcome.Tunnel or RemoteOutcome.Certificate
-                    or RemoteOutcome.Dns or RemoteOutcome.Timeout or RemoteOutcome.Connection)
+                if (diagnostic.Outcome is RemoteOutcome.ProxyAuth or RemoteOutcome.ProxyPassword or RemoteOutcome.Tunnel
+                    or RemoteOutcome.Certificate or RemoteOutcome.Dns or RemoteOutcome.Timeout or RemoteOutcome.Connection)
                     UpdateStatus.Text = TransferSummary.Explain(diagnostic, proxy.Resolve(proxy.Updates));
                 ShowNotice(Ui.UpdateCheckFailed, persistent: true);
                 return;
