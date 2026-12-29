@@ -53,25 +53,31 @@ internal static class RemoteProxyStore
 
     private sealed record Stored(int Version, ProxyMode Mode, string Host, int Port,
         ProxyOverride Ocr, ProxyOverride Translation, ProxyOverride Upload,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProxyOverride? Updates = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Updates = default);
 
     internal static string Encode(RemoteProxy proxy)
     {
         proxy.Validate();
         // The system default still fits v1. Older clients reject a custom policy instead of rewriting it.
-        ProxyOverride? updates = proxy.Updates == ProxyOverride.System ? null : proxy.Updates;
-        return JsonSerializer.Serialize(new Stored(updates == null ? 1 : 2, proxy.Mode, proxy.Host, proxy.Port,
-            proxy.Ocr, proxy.Translation, proxy.Upload, updates), Strict);
+        bool legacy = proxy.Updates == ProxyOverride.System;
+        return JsonSerializer.Serialize(new Stored(legacy ? 1 : 2, proxy.Mode, proxy.Host, proxy.Port,
+            proxy.Ocr, proxy.Translation, proxy.Upload, legacy ? default : JsonSerializer.SerializeToElement(proxy.Updates)), Strict);
     }
 
     internal static RemoteProxy Decode(string? value)
     {
         if (value == null) return new();
         var stored = JsonSerializer.Deserialize<Stored>(value, Strict);
-        if (stored is not ({ Version: 1, Updates: null } or { Version: 2, Updates: not null }))
-            throw new InvalidDataException();
+        // A missing v1 field is different from an explicit null or a damaged v2 policy.
+        var updates = stored switch
+        {
+            { Version: 1, Updates.ValueKind: JsonValueKind.Undefined } => ProxyOverride.System,
+            { Version: 2, Updates.ValueKind: JsonValueKind.Number } when stored.Updates.TryGetInt32(out int choice)
+                && (ProxyOverride)choice is ProxyOverride.Inherit or ProxyOverride.Direct => (ProxyOverride)choice,
+            _ => throw new InvalidDataException()
+        };
         var proxy = new RemoteProxy(stored.Mode, stored.Host, stored.Port, stored.Ocr, stored.Translation,
-            stored.Upload, stored.Updates ?? ProxyOverride.System);
+            stored.Upload, updates);
         proxy.Validate();
         return proxy;
     }

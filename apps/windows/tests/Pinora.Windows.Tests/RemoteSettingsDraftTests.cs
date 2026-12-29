@@ -61,6 +61,10 @@ public sealed class RemoteSettingsDraftTests
 
     [Theory]
     [InlineData(1, ",\"Updates\":1")]
+    [InlineData(1, ",\"Updates\":null")]
+    [InlineData(1, ",\"Updates\":2")]
+    [InlineData(2, ",\"Updates\":2")]
+    [InlineData(2, ",\"Updates\":\"1\"")]
     [InlineData(2, "")]
     [InlineData(2, ",\"Updates\":null")]
     [InlineData(2, ",\"Updates\":99")]
@@ -72,7 +76,11 @@ public sealed class RemoteSettingsDraftTests
         slots.Values[RemoteSlot.Proxy] =
             $$"""{"Version":{{version}},"Mode":0,"Host":"","Port":0,"Ocr":0,"Translation":0,"Upload":0{{extra}}}""";
         Assert.Throws<InvalidOperationException>(() => RemoteProxyStore.Read(slots));
-        Assert.True(new RemoteSettingsDraft(slots).NeedsReview);
+        var draft = new RemoteSettingsDraft(slots);
+        Assert.True(draft.NeedsReview);
+        Assert.Throws<RemoteSaveException>(() => draft.Commit(Manual, false, () => Assert.Fail()));
+        draft.Commit(Manual, true, () => { });
+        Assert.Equal(Manual, RemoteProxyStore.Read(slots));
     }
 
     [Fact]
