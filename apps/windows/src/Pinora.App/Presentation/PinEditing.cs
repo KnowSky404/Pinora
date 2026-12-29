@@ -26,7 +26,7 @@ internal sealed partial class PinWindow
     private AnnotationLayer? annotation;
     private EditorWindow? editing;
 
-    // A thumbnail stores a detached crop. Zoom and window size do not change its pixels.
+    // A whole thumbnail reuses this bitmap. A region owns only its detached crop.
     private BitmapSource DisplayedPixels => (BitmapSource)image.Source;
 
     internal void Send(CaptureAction action)

@@ -154,7 +154,9 @@ public sealed class GifFrameTests
         {
             pins.Isolate(2);
             var pin = pins.Add(animation.Frames[0], NativeDesktop.CursorPosition(), animation);
+            Assert.False(pin.ImageDoubleClick(ModifierKeys.Shift));
             Click(Command(pin, "GifNext"));
+            Assert.False(pin.ImageDoubleClick(ModifierKeys.Shift));
             long before = pins.Available;
             Click(Command(pin, "GifNewPin"));
             Assert.Equal(before - 128 * 96, pins.Available);
@@ -167,6 +169,7 @@ public sealed class GifFrameTests
             Assert.Null(copy.Snapshot().Animation);
             Assert.Same(animation.Frames[1], copy.Snapshot().Image);
             Assert.True(copy.Snapshot().Image.IsFrozen);
+            Assert.True(copy.ImageDoubleClick(ModifierKeys.Shift));
             copy.Close();
             Assert.Equal(before, pins.Available);
             pins.Reopen();
