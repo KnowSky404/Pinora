@@ -19,6 +19,7 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 同步 [RC14 的日期兼容 D1–D3](../specs/features/windows-recent-calendar.md)，核对不同系统日历下的近期图片搜索。
 - Alpha.10 [无损 WebP 分段编码 W1–W3](../specs/features/windows-webp-strips.md)限制临时像素分配，对比旧编码字节和独立解码结果。
 - Alpha.10 按[贴图变换 T1–T3](../specs/features/windows-pin-transform-tiles.md)限制旋转、镜像与过滤的中间分配。
 - Alpha.10 在[直接贴图失败时保留原图 F1–F4](../specs/features/windows-pin-output-recovery.md)，满额后仍可改用其他输出。
