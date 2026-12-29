@@ -55,6 +55,12 @@ $otherShortcut = Join-Path $programs "$($other.Name).lnk"
 foreach ($path in @($installKey, $other.Key, $shortcut, $otherShortcut, (Join-Path $programs 'Pinora Native.lnk'))) {
     if (Test-Path -LiteralPath $path) { throw 'Use a clean runner or VM for installer smoke testing.' }
 }
+# SUBST /D removes whatever currently owns the letter. Remove only our exact target instead.
+Add-Type -Namespace PinoraSmoke -Name DosDevice -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern bool DefineDosDevice(uint flags, string name, string target);
+'@
+
 $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "Pinora smoke $([guid]::NewGuid())")
 $uninstaller = $null
 $otherParent = Join-Path $scratch.FullName 'registered'
@@ -144,12 +150,11 @@ try {
     )
     foreach ($edition in $editions) {
         $name = $edition.Name
-        $installed = Join-Path $scratch.FullName $name
-        $uninstaller = Join-Path $installed 'unins000.exe'
+        # A shared name prefix alone does not make a sibling a child.
+        $installed = "$otherDirectory-$name"
         $installArguments = @('/SP-', ('/DIR="{0}"' -f $installed))
         $setup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-$($edition.Suffix).exe")).Path
-        $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
-        $marker = 'Preserve this file across upgrade and uninstall.'
+        $uninstaller = Join-Path $otherDirectory 'unins000.exe'
         # Reverse direction: an older installation registered a junction, and setup targets the real folder.
         Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$directLink\"
         try {
@@ -157,18 +162,84 @@ try {
         } finally {
             Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$otherDirectory\"
         }
+        if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut)) {
+            throw 'Setup registered an installation over a linked folder.'
+        }
         Assert-OtherChannelUnchanged
-        $blocked = @{
-            'cross-channel' = $otherDirectory
-            'junction' = $directLink
+
+        $blocked = [ordered]@{
+            child = Join-Path $otherDirectory 'new child'
+            parent = $otherParent
+            same = $otherDirectory
+            junction = $directLink
             'parent-junction' = Join-Path $parentLink 'other channel'
             'new-child-under-junction' = Join-Path $directLink 'new child'
         }
+        $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($otherDirectory).ShortPath
+        if ($short -and $short -ne $otherDirectory) {
+            $blocked['short-child'] = Join-Path $short 'new child'
+        }
         foreach ($attempt in $blocked.GetEnumerator()) {
+            Write-Host "$name must reject other-channel overlap: $($attempt.Key)"
+            # If setup unexpectedly succeeds, clean up that installation in finally.
+            $uninstaller = Join-Path $attempt.Value 'unins000.exe'
             Invoke-InnoOperation $setup "$name-$($attempt.Key).log" @('/SP-', ('/DIR="{0}"' -f $attempt.Value)) -ExpectedExitCode 7
-            if (Test-Path -LiteralPath $installKey) { throw 'Cross-channel attempt registered a new installation.' }
+            if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut) -or
+                (Test-Path -LiteralPath (Join-Path $attempt.Value 'Pinora.exe'))) {
+                throw 'Rejected setup left installation artifacts.'
+            }
             Assert-OtherChannelUnchanged
         }
+
+        $used = [Environment]::GetLogicalDrives()
+        $drive = 'Z'..'D' | Where-Object { "${_}:\" -notin $used } | Select-Object -First 1
+        if (!$drive) { throw 'No free drive for the SUBST isolation test.' }
+        $device = "${drive}:"
+        $uninstaller = Join-Path $otherDirectory 'new child\unins000.exe'
+        & "$env:SystemRoot\System32\subst.exe" $device $otherDirectory
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the test drive.' }
+        try {
+            if ([IO.File]::ReadAllText("$device\keep.txt").TrimEnd() -cne 'other channel') { throw 'Incorrect SUBST target.' }
+            Invoke-InnoOperation $setup "$name-subst.log" @('/SP-', ('/DIR="{0}\new child"' -f $device)) -ExpectedExitCode 7
+            if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut)) {
+                throw 'Setup registered an installation through a SUBST drive.'
+            }
+            Assert-OtherChannelUnchanged
+        } finally {
+            # DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE
+            if (![PinoraSmoke.DosDevice]::DefineDosDevice(6, $device, $otherDirectory)) {
+                throw 'Could not remove the exact test drive mapping.'
+            }
+        }
+
+        $uninstaller = Join-Path $installed 'unins000.exe'
+        # A registration still owns a missing folder. Invalid values block any destination.
+        $registrations = @{
+            'missing-folder' = "$installed\removed\"
+            'linked-sibling' = "$directLink\"
+            relative = 'relative'
+            empty = ''
+            missing = $null
+        }
+        foreach ($registration in $registrations.GetEnumerator()) {
+            if ($null -eq $registration.Value) {
+                Remove-ItemProperty -LiteralPath $other.Key -Name InstallLocation
+            } else {
+                Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value $registration.Value
+            }
+            try {
+                Invoke-InnoOperation $setup "$name-$($registration.Key)-registration.log" $installArguments -ExpectedExitCode 7
+            } finally {
+                Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$otherDirectory\"
+            }
+            if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut) -or
+                (Test-Path -LiteralPath $installed)) {
+                throw 'Rejected setup modified the destination or registered the app.'
+            }
+            Assert-OtherChannelUnchanged
+        }
+        $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
+        $marker = 'Preserve this file across upgrade and uninstall.'
         if ($baseline) {
             $previous = Join-Path $baseline.Directory "Pinora-$($baseline.Version)-windows-x64-$($edition.Suffix).exe"
             if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $baseline[$edition.Suffix]) {
@@ -192,6 +263,7 @@ try {
             (Get-Item -LiteralPath (Join-Path $installed 'Pinora.exe')).VersionInfo.ProductName -cne $channel.Name) {
             throw 'Unexpected Pinora display name or installation location.'
         }
+        Assert-OtherChannelUnchanged
         if (!(Test-Path -LiteralPath $shortcut) -or
             ($baseline -and (Test-Path -LiteralPath (Join-Path $programs 'Pinora Native.lnk')))) {
             throw 'Start menu shortcut migration failed.'
@@ -237,11 +309,37 @@ try {
         Write-Host "$name installation summary and same-version reinstall passed."
         Assert-OtherChannelUnchanged
 
+        # A missing key for the other channel must allow maintenance, unlike a missing InstallLocation.
+        $hidden = [guid]::NewGuid().ToString()
+        Rename-Item -LiteralPath $other.Key -NewName $hidden
+        $otherReceiptCreated = $false
+        try {
+            if (Test-Path -LiteralPath $other.Key) { throw 'Expected no other-channel registration.' }
+            Invoke-InnoOperation $setup "$name-standalone.log" @('/SP-')
+            Assert-InstallSummary "$name-standalone.log" 'Reinstall the same version|同版本覆盖安装' $version
+        } finally {
+            Rename-Item -LiteralPath (Join-Path (Split-Path $other.Key) $hidden) -NewName (Split-Path $other.Key -Leaf)
+            $otherReceiptCreated = $true
+        }
+        Assert-OtherChannelUnchanged
+
         if ($baseline) {
             Move-Item -LiteralPath $savedMarker -Destination $unowned
         } else {
             Set-Content -LiteralPath $unowned -Value $marker
         }
+        # A changed registration must also stop the uninstaller before it removes files.
+        Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$installed\new child\"
+        try {
+            Invoke-InnoOperation $uninstaller "$name-overlap-uninstall.log" -ExpectedExitCode 1
+        } finally {
+            Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$otherDirectory\"
+        }
+        if (!(Test-Path -LiteralPath $installKey) -or !(Test-Path -LiteralPath $shortcut) -or
+            !(Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe'))) {
+            throw 'Rejected uninstall removed part of the current channel.'
+        }
+        Assert-OtherChannelUnchanged
         Invoke-InnoOperation $uninstaller "$name-uninstall.log"
         if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut) -or
             (Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or

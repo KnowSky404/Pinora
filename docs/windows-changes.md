@@ -1,5 +1,10 @@
 # Windows 分线变更记录
 
+## main · 0.9.0-rc.2 · 未发布
+
+- [#247](https://github.com/KnowSky404/Pinora/pull/247) 修复先安装 Preview 后，RC 可能占用其目录或写入子目录，导致 Preview 无法正常升级或卸载的问题。安装前检查默认目录、已登记目录、父子关系和目录联接。
+- 沿用原安装身份、数据和卸载路径，不迁移任何文件。安装行为改变，递增 RC 编号并重新验收。旧版发生嵌套时，先备份两版数据，退出后先卸载原 RC，再检查 Preview。请勿整目录删除或覆盖。
+
 ## main · 0.9.0-rc.1 · 未发布
 
 - [#242](https://github.com/KnowSky404/Pinora/pull/242) 从 Beta 验收基线进入 RC。原安装标识与用户数据保持不变。
@@ -8,6 +13,7 @@
 ## develop · 0.10.0-alpha.5 · 开发体验，未发布
 
 - 基于 [#248](https://github.com/KnowSky404/Pinora/pull/248) 增加无认证 SOCKS5，适用于远程识别、翻译、分享、连接测试和选择继承默认的 GitHub 更新。手动代理失败不改用直连。
+- 同步 main [#247](https://github.com/KnowSky404/Pinora/pull/247) 的路径检查。Preview 安装与卸载均拒绝跨渠道目录重叠和不可核实的登记，不改安装身份或数据。
 - 保留已有 HTTP 与按用途覆盖配置。只有保存 SOCKS5 才使用 v3 记录。回退至 alpha.4 前，先在本版切换到合适的 HTTP、系统或直连策略并保存，确认满足网络要求。alpha.4 遇到 v3 会暂停远程服务和检查更新。
 - Windows 11 实际代理、DNS 行为与升级回退待验。
 
