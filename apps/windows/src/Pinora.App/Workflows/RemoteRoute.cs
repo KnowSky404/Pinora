@@ -13,12 +13,14 @@ internal sealed class RouteUnavailableException(bool changed = false) : InvalidO
 // A single operation owns this snapshot, including any login and attachment verification.
 internal sealed class RemoteRoute
 {
+    private readonly ManualProxy? proxy;
     internal ServiceKind Kind { get; }
     internal ProxyMode Mode { get; }
-    internal Uri? ProxyAddress { get; }
+    internal Uri? ProxyAddress => proxy?.Address;
+    internal bool UsesProxyPassword => proxy?.UsesPassword == true;
 
-    private RemoteRoute(ServiceKind kind, ProxyMode mode, Uri? address = null) =>
-        (Kind, Mode, ProxyAddress) = (kind, mode, address);
+    private RemoteRoute(ServiceKind kind, ProxyMode mode, ManualProxy? proxy = null) =>
+        (Kind, Mode, this.proxy) = (kind, mode, proxy);
 
     internal static RemoteRoute Read(ServiceKind kind, Func<RemoteProxy>? read = null)
     {
@@ -33,7 +35,7 @@ internal sealed class RemoteRoute
                 ServiceKind.MicroBin => settings.Upload,
                 _ => throw new ArgumentException()
             });
-            return new(kind, mode, Address(settings, mode));
+            return new(kind, mode, Manual(settings, mode));
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or UriFormatException)
         {
@@ -41,32 +43,31 @@ internal sealed class RemoteRoute
         }
     }
 
-    private static Uri? Address(RemoteProxy settings, ProxyMode mode) => RemoteProxy.IsManual(mode)
-        ? new UriBuilder(mode == ProxyMode.Socks5 ? "socks5" : Uri.UriSchemeHttp, settings.Host, settings.Port).Uri
-        : null;
+    private static ManualProxy? Manual(RemoteProxy settings, ProxyMode mode) =>
+        RemoteProxy.IsManual(mode) ? new ManualProxy(settings) : null;
 
     internal void VerifyConsent(Func<RemoteProxy>? read = null)
     {
         var latest = Read(Kind, read);
-        if (latest.Mode != Mode || latest.ProxyAddress != ProxyAddress) throw new RouteUnavailableException(true);
+        if (latest.Mode != Mode || latest.proxy != proxy) throw new RouteUnavailableException(true);
     }
 
-    // No implicit local bypass, proxy credentials or alternate destinations for a manual route.
-    private sealed class FixedProxy(Uri address) : IWebProxy
+    // Only this operation's explicit credentials. No implicit local bypass or alternate destinations.
+    private sealed class FixedProxy(Uri address, ICredentials? credentials) : IWebProxy
     {
         public Uri GetProxy(Uri destination) => address;
         public bool IsBypassed(Uri host) => false;
-        public ICredentials? Credentials { get => null; set => throw new NotSupportedException(); }
+        public ICredentials? Credentials { get => credentials; set => throw new NotSupportedException(); }
     }
 
-    internal SocketsHttpHandler Handler() => Handler(Mode, ProxyAddress);
+    internal SocketsHttpHandler Handler(Func<ManualProxy, string>? read = null) => Handler(Mode, proxy, read);
 
-    internal static SocketsHttpHandler UpdateHandler(RemoteProxy settings)
+    internal static SocketsHttpHandler UpdateHandler(RemoteProxy settings, Func<ManualProxy, string>? read = null)
     {
         try
         {
             var mode = settings.Resolve(settings.Updates);
-            return Handler(mode, Address(settings, mode));
+            return Handler(mode, Manual(settings, mode), read);
         }
         catch (Exception error) when (error is ArgumentException or UriFormatException)
         {
@@ -74,11 +75,19 @@ internal sealed class RemoteRoute
         }
     }
 
-    private static SocketsHttpHandler Handler(ProxyMode mode, Uri? address) => new()
+    private static SocketsHttpHandler Handler(ProxyMode mode, ManualProxy? proxy, Func<ManualProxy, string>? read)
     {
-        UseProxy = mode != ProxyMode.Direct,
-        Proxy = RemoteProxy.IsManual(mode) ? new FixedProxy(address ?? throw new RouteUnavailableException()) : null,
-        AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null,
-        ConnectTimeout = TimeSpan.FromSeconds(8), MaxResponseHeadersLength = 32
-    };
+        FixedProxy? fixedProxy = null;
+        if (RemoteProxy.IsManual(mode))
+        {
+            if (proxy == null) throw new RouteUnavailableException();
+            fixedProxy = new FixedProxy(proxy.Address, proxy.Credentials(read));
+        }
+        return new()
+        {
+            UseProxy = mode != ProxyMode.Direct, Proxy = fixedProxy,
+            AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null,
+            ConnectTimeout = TimeSpan.FromSeconds(8), MaxResponseHeadersLength = 32
+        };
+    }
 }

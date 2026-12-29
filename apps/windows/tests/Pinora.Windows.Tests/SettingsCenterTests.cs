@@ -289,16 +289,18 @@ public sealed class SettingsCenterTests
     }
 
     [Theory]
-    [InlineData(ProxyMode.Http, "HTTP")]
-    [InlineData(ProxyMode.Socks5, "SOCKS5")]
-    public Task AboutReadsOnlyNetworkMetadataAndChecksTheDisplayedRouteOnDemand(ProxyMode mode, string protocol) => StaThread.Run(() =>
+    [InlineData(ProxyMode.Http, "HTTP", "")]
+    [InlineData(ProxyMode.Socks5, "SOCKS5", "")]
+    [InlineData(ProxyMode.Https, "HTTPS", "")]
+    [InlineData(ProxyMode.Https, "HTTPS", "synthetic-account")]
+    public Task AboutReadsOnlyNetworkMetadataAndChecksTheDisplayedRouteOnDemand(ProxyMode mode, string protocol, string user) => StaThread.Run(() =>
     {
         int serviceReads = 0;
         var slots = new RemoteSettingsDraftTests.MemorySlots
         {
             FailRead = slot => slot is not (RemoteSlot.Pending or RemoteSlot.Proxy) && Interlocked.Increment(ref serviceReads) > 0
         };
-        var proxy = new RemoteProxy(mode, "private.invalid", 1234, Updates: ProxyOverride.Inherit);
+        var proxy = new RemoteProxy(mode, "private.invalid", 1234, Updates: ProxyOverride.Inherit, User: user);
         slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
         RemoteProxy? actual = null;
         var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots,
@@ -315,6 +317,8 @@ public sealed class SettingsCenterTests
             Assert.Null(actual);
             Assert.Contains("api.github.com", window.UpdateConnection.Text);
             Assert.Contains(protocol, window.UpdateConnection.Text);
+            Assert.Equal(user.Length > 0, window.UpdateConnection.Text.Contains("Basic"));
+            Assert.DoesNotContain("synthetic-account", window.UpdateConnection.Text);
             Assert.DoesNotContain(proxy.Host, window.UpdateConnection.Text);
             Assert.Equal(window.UpdateConnection.Text, AutomationProperties.GetHelpText(window.CheckUpdate));
             Click(window.CheckUpdate);

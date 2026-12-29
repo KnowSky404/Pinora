@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace Pinora.App.Workflows;
 
 internal enum RemoteStage { Probe, Translation, TranslationSample, Ocr, OcrSample, Upload, Attachment }
-internal enum RemoteOutcome { Completed, Response, HttpError, ProxyAuth, Tunnel, Certificate, Dns, Connection,
+internal enum RemoteOutcome { Completed, Response, HttpError, ProxyAuth, ProxyPassword, Tunnel, Certificate, Dns, Connection,
     Timeout, Cancelled, InvalidResponse, Configuration, Failed }
 
 // No user strings, request objects or exceptions cross the log boundary.
@@ -31,6 +31,7 @@ internal readonly record struct RemoteDiagnostic(RemoteOutcome Outcome, int? Sta
         if (cancelled) return new(RemoteOutcome.Cancelled);
         return error switch
         {
+            ProxyPasswordException => new(RemoteOutcome.ProxyPassword),
             RouteUnavailableException => new(RemoteOutcome.Configuration),
             TimeoutException or OperationCanceledException => new(RemoteOutcome.Timeout),
             HttpRequestException { StatusCode: HttpStatusCode.ProxyAuthenticationRequired } => new(RemoteOutcome.ProxyAuth, 407),

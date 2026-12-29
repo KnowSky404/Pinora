@@ -37,6 +37,20 @@
                          AutomationProperties.LabeledBy="{Binding ElementName=PortLabel}"/>
             </StackPanel>
         </Grid>
+        <StackPanel x:Name="AccountFields" Visibility="Collapsed">
+            <TextBlock x:Name="AccountLabel" Style="{StaticResource LabelText}"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="Account" AutomationProperties.AutomationId="RemoteProxyAccount"
+                         AutomationProperties.LabeledBy="{Binding ElementName=AccountLabel}"
+                         AutomationProperties.HelpText="{Binding ElementName=Explanation, Path=Text}"/>
+                <Button Grid.Column="1" x:Name="ManagePassword" Margin="8,0,0,0"
+                        AutomationProperties.AutomationId="ManageProxyPassword"/>
+            </Grid>
+        </StackPanel>
         <TextBlock x:Name="Explanation" Style="{StaticResource Hint}"/>
         <Border Height="1" Background="{DynamicResource Outline}" Margin="0,16,0,12"/>
         <TextBlock x:Name="OverridesLabel" FontWeight="SemiBold" Margin="0,0,0,6"/>

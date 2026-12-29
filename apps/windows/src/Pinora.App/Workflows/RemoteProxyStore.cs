@@ -53,33 +53,43 @@ internal static class RemoteProxyStore
 
     private sealed record Stored(int Version, ProxyMode Mode, string Host, int Port,
         ProxyOverride Ocr, ProxyOverride Translation, ProxyOverride Upload,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Updates = default);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Updates = default,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement User = default);
 
     // Use the oldest lossless representation. Older clients reject newer policies.
-    private static int Version(RemoteProxy proxy) => proxy.Mode == ProxyMode.Socks5 ? 3
-        : proxy.Updates != ProxyOverride.System ? 2 : 1;
+    private static int Version(RemoteProxy proxy) => proxy.Mode switch
+    {
+        ProxyMode.Https => 4,
+        ProxyMode.Socks5 => 3,
+        _ => proxy.Updates == ProxyOverride.System ? 1 : 2
+    };
 
     internal static string Encode(RemoteProxy proxy)
     {
         proxy.Validate();
         int version = Version(proxy);
         var updates = version == 1 ? default : JsonSerializer.SerializeToElement(proxy.Updates);
+        var user = version == 4 ? JsonSerializer.SerializeToElement(proxy.User) : default;
         return JsonSerializer.Serialize(new Stored(version, proxy.Mode, proxy.Host, proxy.Port,
-            proxy.Ocr, proxy.Translation, proxy.Upload, updates), Strict);
+            proxy.Ocr, proxy.Translation, proxy.Upload, updates, user), Strict);
     }
 
     internal static RemoteProxy Decode(string? value)
     {
         if (value == null) return new();
         var stored = JsonSerializer.Deserialize<Stored>(value, Strict);
-        var updates = stored switch
+        var (updates, user) = stored switch
         {
-            { Version: 1, Updates.ValueKind: JsonValueKind.Undefined } => ProxyOverride.System,
-            { Version: 2 or 3, Updates.ValueKind: JsonValueKind.Number } => stored.Updates.Deserialize<ProxyOverride>(),
+            { Version: 1, Updates.ValueKind: JsonValueKind.Undefined, User.ValueKind: JsonValueKind.Undefined }
+                => (ProxyOverride.System, ""),
+            { Version: 2 or 3, Updates.ValueKind: JsonValueKind.Number, User.ValueKind: JsonValueKind.Undefined }
+                => (stored.Updates.Deserialize<ProxyOverride>(), ""),
+            { Version: 4, Updates.ValueKind: JsonValueKind.Number, User.ValueKind: JsonValueKind.String }
+                => (stored.Updates.Deserialize<ProxyOverride>(), stored.User.Deserialize<string>()!),
             _ => throw new InvalidDataException()
         };
         var proxy = new RemoteProxy(stored.Mode, stored.Host, stored.Port, stored.Ocr, stored.Translation,
-            stored.Upload, updates);
+            stored.Upload, updates, user);
         proxy.Validate();
         if (Version(proxy) != stored.Version) throw new InvalidDataException();
         return proxy;

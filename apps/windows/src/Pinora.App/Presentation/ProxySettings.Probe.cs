@@ -66,12 +66,12 @@ public partial class ProxySettings
         }
         catch (Exception e) when (e is RouteUnavailableException or ArgumentException)
         {
-            ProbeStatus.Text = Ui.Chinese ? "请检查代理主机、端口和服务地址。" : "Check proxy host, port and service URL.";
+            ProbeStatus.Text = Ui.Chinese ? "请检查代理主机、端口、账户和服务地址。" : "Check the proxy host, port, account and service URL.";
             return;
         }
         string prompt = Ui.Chinese
-            ? "向以下地址发送 HEAD 请求？使用当前草稿，不保存更改。不发送密钥、密码、截图或文字，不跟随重定向。"
-            : "Send a HEAD request using this draft without saving? No keys, passwords, images, text or redirects.";
+            ? "向以下地址发送 HEAD 请求？使用当前草稿，不保存更改。不发送服务凭据、截图或文字，不跟随重定向。"
+            : "Send a HEAD request using this draft without saving? No service credentials, images, text or redirects.";
         using var source = new CancellationTokenSource();
         probing = source;
         try

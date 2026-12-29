@@ -19,7 +19,7 @@ public partial class PreferencesWindow
         {
             if (remoteDraft != null) return;
             remoteDraft = new RemoteSettingsDraft(remoteSlots);
-            network = new ProxySettings(remoteDraft, RefreshRemote);
+            network = new ProxySettings(remoteDraft, RefreshRemote, InvalidateUpdate);
             ProxyPanel.Children.Add(network);
             Closed += (_, _) => network.InvalidateProbe();
             RefreshRemote();
@@ -62,6 +62,12 @@ public partial class PreferencesWindow
         if (RemoteProxy.IsManual(proxy.Mode) && proxy.Port is < 1 or > 65535)
         {
             Invalid(network.Port, Ui.Chinese ? "代理端口须为 1–65535 的整数。" : "Enter a proxy port from 1 to 65535.");
+            return false;
+        }
+        if (!RemoteProxy.ValidUser(proxy.User))
+        {
+            Invalid(network.Account, Ui.Chinese ? "代理账户最多 128 个字符，不能含冒号、控制字符或首尾空格。"
+                : "Use up to 128 characters without colons, control characters or leading or trailing spaces.");
             return false;
         }
         try { proxy.Validate(); }

@@ -59,6 +59,29 @@ public sealed class RemoteDiagnosticTests
     }
 
     [Fact]
+    public void ProxyLoginIsDisclosedBeforeSendingAndFailuresNeverRevealTheAccount()
+    {
+        var proxy = new RemoteProxy(ProxyMode.Https, "private.invalid", 443, User: "synthetic-account");
+        var route = RemoteRoute.Read(ServiceKind.RemoteOcr, () => proxy);
+        string consent = TransferSummary.Route(route);
+        Assert.Contains("HTTPS", consent);
+        Assert.Contains("Basic", consent);
+        Assert.DoesNotContain(proxy.User, consent);
+        var denied = TransferSummary.ProbeResult(RemoteDiagnostic.Response(HttpStatusCode.ProxyAuthenticationRequired), route);
+        Assert.Contains("407", denied);
+        Assert.Contains("Basic", denied);
+        var failure = RemoteDiagnostic.Failure(new ProxyPasswordException());
+        Assert.Equal(RemoteOutcome.ProxyPassword, failure.Outcome);
+        var hint = TransferSummary.ProbeResult(failure, route);
+        Assert.Contains(Ui.Chinese ? "代理密码" : "Proxy password", hint);
+        foreach (string message in new[] { denied, hint, failure.Summary(RemoteStage.Probe, TimeSpan.Zero) })
+        {
+            Assert.DoesNotContain(proxy.User, message);
+            Assert.DoesNotContain(proxy.Host, message);
+        }
+    }
+
+    [Fact]
     public void DiagnosticsRequireOptInAndNeverEchoTransportData()
     {
         using var log = new CaptureDiagnostics();

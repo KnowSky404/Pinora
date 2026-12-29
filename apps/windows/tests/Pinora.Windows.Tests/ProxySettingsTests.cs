@@ -83,6 +83,7 @@ public sealed class ProxySettingsTests
     [Theory]
     [InlineData(ProxyMode.Http)]
     [InlineData(ProxyMode.Socks5)]
+    [InlineData(ProxyMode.Https)]
     public Task ManualProxyIsDraftOnlyUntilSavedAndValidationFocusesNetworkTab(ProxyMode mode) => StaThread.Run(() =>
     {
         var slots = new RemoteSettingsDraftTests.MemorySlots();
@@ -168,5 +169,86 @@ public sealed class ProxySettingsTests
             Assert.Equal(proxy, RemoteProxyStore.Read(slots));
         }
         finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
+    public Task HttpsAccountIsValidatedAndNeverFollowsAnEndpointChange() => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots();
+        var proxy = new RemoteProxy(ProxyMode.Https, "proxy.invalid", 8443, Upload: ProxyOverride.Direct,
+            Updates: ProxyOverride.Inherit, User: "private-account");
+        slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
+        var window = new PreferencesWindow(new(), _ => { }, remoteSlots: slots);
+        try
+        {
+            window.Show();
+            window.ServicesPage.IsSelected = true;
+            window.ProxyTab.IsSelected = true;
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
+            Assert.True(panel.AccountFields.IsVisible);
+            Assert.Same(panel.AccountLabel, AutomationProperties.GetLabeledBy(panel.Account));
+            Assert.True(panel.ManagePassword.IsEnabled);
+            Assert.False(panel.Changed);
+            Assert.Contains("Basic", window.OcrProfileHint.Text);
+            Assert.DoesNotContain("Basic", window.UploadProfileHint.Text);
+            Assert.Contains("Basic", panel.Scope.Text);
+            Assert.DoesNotContain(proxy.User, panel.Scope.Text);
+            Assert.DoesNotContain(proxy.Host, panel.Scope.Text);
+
+            panel.Host.Text = "next.invalid";
+            Assert.Empty(panel.Account.Text);
+            Assert.False(panel.ManagePassword.IsEnabled);
+            panel.Account.Text = proxy.User;
+            panel.Port.Text = "443";
+            Assert.Empty(panel.Value.User);
+            panel.Account.Text = proxy.User;
+            panel.Mode.SelectedIndex = (int)ProxyMode.Http;
+            Assert.False(panel.AccountFields.IsVisible);
+            Assert.Empty(panel.Value.User);
+            panel.Mode.SelectedIndex = (int)ProxyMode.Https;
+            Assert.Empty(panel.Account.Text);
+            Assert.DoesNotContain("Basic", panel.Scope.Text);
+            panel.Account.Text = " bad:user";
+            Assert.False(panel.ManagePassword.IsEnabled);
+            Assert.False(panel.EditPassword(_ => throw new InvalidOperationException()));
+            window.OutputPage.IsSelected = true;
+            Click(window.SaveButton);
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.True(window.ProxyTab.IsSelected);
+            Assert.Equal(panel.Account.Text, panel.Account.SelectedText);
+            Assert.Equal(proxy, RemoteProxyStore.Read(slots));
+
+            panel.Account.Text = "new-user";
+            Assert.True(panel.ManagePassword.IsEnabled);
+            Click(window.SaveButton);
+            Assert.Equal(proxy with { Host = "next.invalid", Port = 443, User = "new-user" }, RemoteProxyStore.Read(slots));
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
+    public Task PasswordEditTargetsTheDraftAndOnlyAppliedChangesResetProbeResults() => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots();
+        var panel = new ProxySettings(new RemoteSettingsDraft(slots), () => { });
+        panel.Mode.SelectedIndex = (int)ProxyMode.Https;
+        panel.Account.Text = "account";
+        Assert.False(panel.ManagePassword.IsEnabled);
+        panel.Host.Text = "proxy.invalid";
+        panel.Port.Text = "443";
+        panel.Account.Text = "account";
+        panel.ProbeStatus.Text = "old result";
+        Assert.False(panel.EditPassword(_ => false));
+        Assert.Equal("old result", panel.ProbeStatus.Text);
+        Assert.True(panel.EditPassword(target =>
+        {
+            Assert.Equal("account", target.User);
+            Assert.Equal(new Uri("https://proxy.invalid:443"), target.Address);
+            return true;
+        }));
+        Assert.NotEqual("old result", panel.ProbeStatus.Text);
+        Assert.True(panel.Changed);
+        Assert.Empty(slots.Values);
     });
 }

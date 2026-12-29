@@ -10,7 +10,13 @@
 - [#242](https://github.com/KnowSky404/Pinora/pull/242) 从 Beta 验收基线进入 RC。原安装标识与用户数据保持不变。
 - 双线治理调整 CI、文档和发布预检。保留应用源码与安装器。治理后按新 SHA 重新取包，旧 Beta 真机结论仅作历史参考。
 
-## develop · 0.10.0-alpha.5 · 开发体验，未发布
+## develop · 0.10.0-alpha.6 · 开发体验，未发布
+
+- 在 [#249](https://github.com/KnowSky404/Pinora/pull/249) 和 [#250](https://github.com/KnowSky404/Pinora/pull/250) 基础上增加 HTTPS 代理。可匿名使用，或给固定代理单独保存 Basic 密码。HTTP 与 SOCKS5 仍是匿名模式。
+- 已有代理配置无须迁移。仅 HTTPS 模式写入 v4。旧版无法读取时会暂停请求。回退至 alpha.5 前，请按需先删除该账户密码，再改回适用的旧协议并保存。勿为了降级跳过代理策略。取消网络草稿不会撤销单独确认的凭据操作。
+- 实际代理兼容性、Windows 11 凭据恢复和升级回退待验。
+
+## develop · 0.10.0-alpha.5 · 已集成，未发布
 
 - 基于 [#248](https://github.com/KnowSky404/Pinora/pull/248) 增加无认证 SOCKS5，适用于远程识别、翻译、分享、连接测试和选择继承默认的 GitHub 更新。手动代理失败不改用直连。
 - 同步 main [#247](https://github.com/KnowSky404/Pinora/pull/247) 的路径检查。Preview 安装与卸载均拒绝跨渠道目录重叠和不可核实的登记，不改安装身份或数据。
