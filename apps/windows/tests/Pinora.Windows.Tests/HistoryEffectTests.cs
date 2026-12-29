@@ -1,5 +1,7 @@
 using System.IO;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -15,6 +17,57 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class HistoryEffectTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InaccessibleOldCacheCannotBeReportedAsRemoved(bool move)
+    {
+        var slot = new WindowsSecret("cache removal test", new Uri($"https://example.invalid/{Guid.NewGuid():N}"));
+        var root = Directory.CreateTempSubdirectory();
+        using var identity = WindowsIdentity.GetCurrent();
+        try
+        {
+            var parent = root.CreateSubdirectory("old");
+            var old = parent.CreateSubdirectory("cache");
+            var next = root.CreateSubdirectory("next");
+            var cache = new AutoHistory(slot);
+            Assert.True(cache.EnableOrMove(old.FullName, [], 2, default));
+            var file = Assert.Single(old.GetFiles()).FullName;
+            var original = File.ReadAllBytes(file);
+            // Directory.Exists can fall back to listing the parent. Deny both queries on our fixtures only.
+            Deny(old, FileSystemRights.ReadAttributes, () =>
+                Deny(parent, FileSystemRights.ListDirectory, () =>
+                {
+                    Assert.False(Directory.Exists(old.FullName));
+                    bool removed = move ? cache.EnableOrMove(next.FullName, [], 2, default) : cache.Disable();
+                    Assert.False(removed);
+                }));
+            Assert.Equal(original, File.ReadAllBytes(file));
+            var reopened = new AutoHistory(slot);
+            if (move)
+            {
+                Assert.Empty(reopened.Open(default)!);
+                Assert.Equal(next.FullName, reopened.Folder);
+            }
+            else Assert.Null(reopened.Open(default));
+        }
+        finally { slot.Forget(); root.Delete(true); }
+
+        void Deny(DirectoryInfo folder, FileSystemRights rights, Action check)
+        {
+            var acl = folder.GetAccessControl(AccessControlSections.Access);
+            var rule = new FileSystemAccessRule(identity.User!, rights, AccessControlType.Deny);
+            acl.AddAccessRule(rule);
+            folder.SetAccessControl(acl);
+            try { check(); }
+            finally
+            {
+                acl.RemoveAccessRuleSpecific(rule);
+                folder.SetAccessControl(acl);
+            }
+        }
+    }
+
     [Fact]
     public async Task TrayExitCanBeCancelledAndRetriedAfterUnlockingTheCache()
     {
