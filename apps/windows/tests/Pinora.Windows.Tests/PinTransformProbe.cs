@@ -22,7 +22,8 @@ public sealed class PinTransformProbe(ITestOutputHelper log)
         var source = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
         source.Freeze();
         var appearance = new PinAppearance(1, true, false, false);
-        var expected = appearance.TransformBgra(pixels, width, height, default);
+        var previous = new PreviousAppearance(1, true, false, false);
+        var expected = previous.TransformBgra(pixels, width, height, default);
         var actual = new byte[expected.Length];
         var elapsed = new double[][] { new double[40], new double[40] };
         var read = new double[][] { new double[40], new double[40] };
@@ -35,7 +36,7 @@ public sealed class PinTransformProbe(ITestOutputHelper log)
             int index = (i + pass) & 1;
             long before = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
-            var result = index == 0 ? Previous(source, appearance, default) : PinWindow.Transform(source, appearance, default);
+            var result = index == 0 ? Previous(source, previous, default) : PinWindow.Transform(source, appearance, default);
             double time = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
             result.CopyPixels(actual, height * 4, 0);
@@ -59,7 +60,7 @@ public sealed class PinTransformProbe(ITestOutputHelper log)
         }
     });
 
-    private static BitmapSource Previous(BitmapSource source, PinAppearance appearance, CancellationToken token)
+    private static BitmapSource Previous(BitmapSource source, PreviousAppearance appearance, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         int width = source.PixelWidth, height = source.PixelHeight;
