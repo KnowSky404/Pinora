@@ -89,6 +89,64 @@ public sealed class PinLifecycleTests
         finally { pins.CloseAll(); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MaximizedTopmostPinRestoresWithoutTakingFocus(bool tray) => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        var field = new TextBox();
+        var other = new Window { Width = 180, Height = 100, Content = field };
+        try
+        {
+            var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+            var point = new PixelPoint(work.X + 80, work.Y + 80);
+            var pin = pins.Add(Source(), point);
+            var handle = new WindowInteropHelper(pin).Handle;
+            pin.WindowState = WindowState.Maximized;
+            var sibling = pins.Add(Source(), point);
+            var siblingHandle = new WindowInteropHelper(sibling).Handle;
+            other.Show();
+            Assert.True(other.Activate());
+            Assert.True(field.Focus());
+
+            bool InFront()
+            {
+                pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                var stack = PinDesktop.Stack();
+                return stack[handle] < stack[siblingHandle];
+            }
+
+            bool above = InFront();
+            var maximized = PinDesktop.Bounds(handle)!.Value;
+            var normal = pin.RestoreBounds;
+            bool activated = false;
+            pin.Activated += (_, _) => activated = true;
+            Window[] snapshot = [];
+            if (tray) pins.HideAll();
+            else snapshot = pins.HideForCapture();
+            Assert.False(pin.IsVisible);
+            Assert.False(sibling.IsVisible);
+            if (tray) pins.ShowAll();
+            else pins.RestoreAfterCapture(snapshot);
+
+            Assert.Equal(above, InFront());
+            Assert.True(pin.IsVisible && sibling.IsVisible);
+            Assert.True(pin.Topmost);
+            Assert.False(pin.ShowActivated);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+            Assert.Equal(maximized, PinDesktop.Bounds(handle));
+            Assert.Equal(normal, pin.RestoreBounds);
+            Assert.False(activated);
+            Assert.True(other.IsActive && field.IsKeyboardFocused);
+        }
+        finally
+        {
+            pins.CloseAll();
+            other.Close();
+        }
+    });
+
     [Fact]
     public Task TrayHidePreservesStackAcrossCaptureAndIndividualRecovery() => StaThread.Run(() =>
     {
