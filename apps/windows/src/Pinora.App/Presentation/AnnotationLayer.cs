@@ -319,13 +319,38 @@ internal sealed class AnnotationLayer(BitmapSource source)
         return Build(mark.Tool, points.Select(p => p + offset).ToArray(), mark.Appearance, mark.Number, mark.Series);
     }
 
+    internal Mark? NextLabel(Mark? selected, Rect visible)
+    {
+        int index = selected?.Tool is MarkTool.Text or MarkTool.Number
+            ? marks.FindIndex(mark => ReferenceEquals(mark, selected)) : marks.Count;
+        for (int remaining = marks.Count; remaining > 0; remaining--)
+        {
+            if (--index < 0) index = marks.Count - 1;
+            var mark = marks[index];
+            if (mark.Tool is not (MarkTool.Text or MarkTool.Number)) continue;
+            var bounds = mark.Bounds;
+            if (visible.Contains(bounds) && !Obscured(index, bounds)) return mark;
+        }
+        return null;
+    }
+
+    private bool Obscured(int index, Rect bounds)
+    {
+        for (int i = index + 1; i < marks.Count; i++)
+        {
+            var later = marks[i];
+            if ((later.EffectPixels > 0 || later.Tool == MarkTool.Redact) && later.Bounds.IntersectsWith(bounds))
+                return true;
+        }
+        return false;
+    }
+
     internal Mark Duplicate(Mark mark)
     {
         if (mark.Appearance == null) throw new InvalidOperationException(Ui.FixedEffect);
         int index = marks.FindIndex(item => ReferenceEquals(item, mark));
         if (index < 0) throw new InvalidOperationException();
-        if (marks.Skip(index + 1).Any(item => (item.EffectPixels > 0 || item.Tool == MarkTool.Redact)
-            && item.Bounds.IntersectsWith(mark.Bounds)))
+        if (Obscured(index, mark.Bounds))
             throw new InvalidOperationException(Ui.Chinese ? "无法创建被遮盖标注的副本。" : "Cannot duplicate an obscured annotation.");
         var delta = Constrain(mark, new(12, 12));
         if (delta == default) delta = Constrain(mark, new(-12, -12));
