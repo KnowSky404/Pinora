@@ -38,7 +38,7 @@
 - Alpha.10 同步 [RC13 的样图测试 S1–S3](../specs/features/windows-retain-ocr-result.md)，在测试 OCR 模型时保留有效识别结果，不将截图和已有文字放入样例请求。
 - Alpha.10 在 [MicroBin 复查 Q1–Q4](../specs/features/windows-receipt-controls.md) 中保留取消后的回执，并在复查前允许修改自动复制选择。
 - Alpha.9 同步 [RC7 的附件起点校验](../specs/features/windows-microbin-prefix.md)，通过 SOCKS5 与 HTTPS 代理分别复查错误范围，保持一次图片提交。
-按[方案和验收矩阵](windows-remote-services.md)分批交付。仅 develop 引入新功能，main 保持 0.9 RC 冻结。
+按[方案和验收矩阵](windows-remote-services.md)分批交付。仅 develop 引入新功能，main 维护 0.9 正式版。
 
 - Alpha.2 统一远程识别、翻译和分享配置，支持默认连接与分服务覆盖，验证代理故障和本机翻译隔离。
 - Alpha.3 开发验证覆盖无服务凭据 HEAD、固定翻译样例、分阶段错误提示和按需脱敏日志。真机验收单独记录。
@@ -57,7 +57,13 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.14 · 已预发布
+## Windows 0.9.0 · 正式版
+
+[Windows 0.9.0](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) 是原生 Windows 线首个正式版。它沿用 RC.14 的功能和数据格式。见[安装与升级](https://github.com/KnowSky404/Pinora/wiki/Installation)、[变更记录](windows-changes.md)和[构建与验证](https://github.com/KnowSky404/Pinora/wiki/Windows-090)。
+
+维护线后续兼容修复使用新的补丁版本。后续设备测试和签名工作按[设备清单](verification.md)和[发布规则](windows-release-policy.md)跟进。
+
+### 功能基线 · 0.9.0-rc.14
 
 [下载与发行说明](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) · [Windows 11 26H2 真机反馈与构建记录](https://github.com/KnowSky404/Pinora/blob/6afff4dfa4d2738789ef0c141aa17de4d1db7b2b/docs/wiki/Windows-RC14.md)
 
@@ -77,7 +83,7 @@
 - RC3 修复[滚动截图首帧归属](../specs/features/windows-frozen-scroll-target.md)。窗口在冻结期间或开始滚动前被替换，应停止并提示重新截图。
 - RC2 修复与 Preview 共存时的安装目录检查。保持现有功能、安装身份和数据格式。验证 Beta、RC1 原地升级与回退，复查两版的安装顺序和卸载。
 
-后续按[设备清单](verification.md)补齐各包型安装、升级、回退和关键流程的逐项记录。已发布文件保持不变。若有修复或转为稳定版，按[发布规则](windows-release-policy.md)重新定版、验收和授权。
+## 阶段规划
 
 | 阶段 | 交付重点及完成依据 |
 | --- | --- |

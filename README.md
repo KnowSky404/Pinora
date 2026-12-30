@@ -1,6 +1,6 @@
 # Pinora
 
-本分支用于开发 **Pinora Preview**，与主线分开安装和更新。已公开的 [Windows 0.9.0-rc.14 预发布版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14)及其[使用手册](https://github.com/KnowSky404/Pinora/wiki)适用于主线 Pinora。旧 PRE 用户请从发行页手动下载，运行前核对 SHA-256。
+本分支用于开发 **Pinora Preview**，与主线分开安装和更新。主线用户请前往 [Windows 0.9.0 正式版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) 下载，参见[使用手册](https://github.com/KnowSky404/Pinora/wiki)和[校验值](https://github.com/KnowSky404/Pinora/wiki/Windows-090)。
 
 Pinora 是一款本地优先的桌面截图、图像标注和置顶贴图工具。项目正在重构为独立的 Windows 原生应用。当前 Windows 候选支持区域截图、调整选区、滚动拼接、图像标注、PNG／JPEG／无损 WebP 导出、贴图、历史快照、本地 OCR 和条码识别。远程识别、翻译与图床需主动选择并确认。
 

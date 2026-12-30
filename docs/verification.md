@@ -824,6 +824,10 @@ RC.1 需要独立记录 main 构建、包摘要及 Windows 11 实测结果。复
 
 挂起一次图像复制，分别检查 GIF 原件、源文字和 F2 都不会写入。按住 F2 至处理结束，旧请求不应补发。松开后重新按下，只复制一次当前颜色。
 
+## Windows 0.9.0 · 主线正式版
+
+主线 [0.9.0 正式版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0)的[构建身份、验收范围和 SHA-256](https://github.com/KnowSky404/Pinora/wiki/Windows-090)单独记录。Preview 的构建和验收保持独立。
+
 ## Windows 0.9.0-rc.14 · 近期图片的日历兼容专项（未单独报告）
 
 项目负责人在 Windows 11 26H2 真机测试主线 [RC.14](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) 后反馈未发现问题。[验收记录](https://github.com/KnowSky404/Pinora/blob/6afff4dfa4d2738789ef0c141aa17de4d1db7b2b/docs/wiki/Windows-RC14.md)未单独列出包型、内部版本号、专项和升级回退结果。Preview 需独立验收。
