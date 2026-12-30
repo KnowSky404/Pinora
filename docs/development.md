@@ -51,6 +51,10 @@ $compilerDir = Join-Path $env:TEMP 'pinora-inno'
 
 离线扫码使用 [ZXing.Net 0.16.11](https://www.nuget.org/packages/ZXing.Net/0.16.11) 的托管解码器。依赖固定在平台项目和各消费项目的 NuGet 锁文件中，无新增 UI 框架。Apache-2.0 许可以 `ZXing.Net-LICENSE.txt` 随应用发布。扫码与 Windows OCR 都无需网络、凭据或摄像头权限。
 
+## 维护用户手册
+
+[GitHub Wiki](https://github.com/KnowSky404/Pinora/wiki) 的页面和侧栏源文件在 [docs/wiki](wiki/)。先通过文档 PR 审查变更。合并后核对 Wiki 上是否有独立编辑，再将更新的 Markdown 文件同步到 Wiki 仓库根目录，复核导航和下载链接。保留历史验收记录。
+
 ## Spec-driven coordination
 
 This guide adopts the base, native-Windows and distribution profiles for coordination. The documentation profile applies to this guidance. The source is Manifest `7a08e933a59b5ef65061a83779473468bebb269a`. Use these local rules during ordinary development. [Multi-agent standard](https://github.com/KnowSky404/Manifest/blob/7a08e933a59b5ef65061a83779473468bebb269a/docs/MULTI_AGENT_DEVELOPMENT.md) · [Development workflow](https://github.com/KnowSky404/Manifest/blob/7a08e933a59b5ef65061a83779473468bebb269a/docs/AI_NATIVE_DEVELOPMENT_WORKFLOW.md) · [Initialization](https://github.com/KnowSky404/Manifest/blob/7a08e933a59b5ef65061a83779473468bebb269a/docs/PROJECT_INITIALIZATION.md) · [Profiles](https://github.com/KnowSky404/Manifest/blob/7a08e933a59b5ef65061a83779473468bebb269a/docs/PROJECT_PROFILES.md)

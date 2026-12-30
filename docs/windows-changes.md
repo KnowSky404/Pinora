@@ -1,9 +1,14 @@
 # Windows 分线变更记录
 
-## main · 0.9.0-rc.14 · 未发布
+## main · 0.9.0-rc.14 · 2026-12-30 预发布
 
+[下载与发行说明](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) · [真机反馈与文件摘要](wiki/Windows-RC14.md) · [完整变更](https://github.com/KnowSky404/Pinora/compare/windows-v0.8.0-pre.13...windows-v0.9.0-rc.14)
+
+- 原生 Windows 线尚无稳定版。以上一次公开的 0.8.0-pre.13 为兼容基线，新增统一操作栏布局、图上文字与步骤编辑、远程服务配置及样图测试，按 0.y.z 规则递增次版本。下方 RC.1–13 的修复随此版交付。
+- 旧 PRE 的更新检查无法发现 RC，请[手动升级](wiki/Installation.md)。安装身份和用户数据目录不变。与 Preview 分开安装，设置和凭据不自动迁移。应用和安装器未签名。
 - [#306](https://github.com/KnowSky404/Pinora/pull/306) 修复近期图片中的日期超出系统日历范围时无法刷新和重开列表的问题。显示和搜索统一使用公历及本地时间。此前使用其他日历年份搜索的用户需改用公历年份。
-- 保留 RC13 的样图测试保护，不改写索引或迁移快照。回退后若遇到超出日历范围的日期，请先使用公历再打开。按新提交和归档重新验收。
+- 保留 RC13 的样图测试保护，不改写索引或迁移快照。回退后若遇到超出日历范围的日期，请先使用公历再打开。
+- 标签指向 [`2805c078b5cc1b75ab8bfcc9cf7d76a220635d96`](https://github.com/KnowSky404/Pinora/commit/2805c078b5cc1b75ab8bfcc9cf7d76a220635d96)。[发布工作流](https://github.com/KnowSky404/Pinora/actions/runs/52670218124)采用 [CI 52627801256 第 1 次运行](https://github.com/KnowSky404/Pinora/actions/runs/52627801256/attempts/1)的原包。
 
 ## main · 0.9.0-rc.13 · 未发布
 
@@ -72,6 +77,6 @@
 - [#242](https://github.com/KnowSky404/Pinora/pull/242) 从 Beta 验收基线进入 RC。原安装标识与用户数据保持不变。
 - 双线治理调整 CI、文档和发布预检。保留应用源码与安装器。治理后按新 SHA 重新取包，旧 Beta 真机结论仅作历史参考。
 
-## develop · 0.10.0-alpha.1 · 计划
+## develop · 0.10 预览线
 
-- 相对 0.9.0 增加独立预览安装和更新选择，按 0.y.z 功能变更递增 MINOR。验收及正式发布均待独立记录。
+Pinora Preview 独立安装和更新。版本、验收和发布进度见 [develop 分线记录](https://github.com/KnowSky404/Pinora/blob/develop/docs/windows-changes.md)。
