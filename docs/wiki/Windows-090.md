@@ -19,7 +19,8 @@
 
 ## 验收范围
 
-- **Windows 11 设备**。项目负责人在 Windows 11 26H2 真机测试 [RC.14](https://github.com/KnowSky404/Pinora/wiki/Windows-RC14) 后反馈未发现问题。尚无针对 0.9.0 新包的 Windows 11 实机复验记录。
+- **Windows 11 设备**。项目负责人在 Windows 11 26H2 真机测试 [RC.14](https://github.com/KnowSky404/Pinora/wiki/Windows-RC14) 后反馈未发现问题。
+- **本次发布决定**。2026 年 12 月 30 日，项目负责人明确批准 0.9.0 GA 沿用 RC.14 的设备验收结果，仅适用于下列主线构建和本页列出的文件摘要。0.9.0 新包未另做 Windows 11 真机复验。后续版本仍按原发布流程验收。
 - **版本差异**。与已测候选相比，除说明文档外，仅版本源由 `0.9.0-rc.14` 变为 `0.9.0`。便携包的文件列表一致。三个托管组件共 3,940 个方法体，其 IL 字节逐一相同，版本和构建标识随定版更新。
 - **Windows Server 2025 自动化**。[Windows 作业](https://github.com/KnowSky404/Pinora/actions/runs/52677099399/job/163021971977)通过 178 项核心测试、400 项 Windows 测试和 40 项脚本测试，验证了两个安装器和便携版的启动。另有[RC.14 升级至 0.9.0](https://github.com/KnowSky404/Pinora/actions/runs/52677847968)、[0.9.0 同版重装](https://github.com/KnowSky404/Pinora/actions/runs/52677852165)的自动化记录，两组各验证 4 种与 Preview 共存的安装及卸载顺序。这些检查不代表在用户设备上逐项实测。
 
