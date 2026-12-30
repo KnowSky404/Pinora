@@ -824,7 +824,9 @@ RC.1 需要独立记录 main 构建、包摘要及 Windows 11 实测结果。复
 
 挂起一次图像复制，分别检查 GIF 原件、源文字和 F2 都不会写入。按住 F2 至处理结束，旧请求不应补发。松开后重新按下，只复制一次当前颜色。
 
-## Windows 0.9.0-rc.14 · 近期图片的日历兼容待验
+## Windows 0.9.0-rc.14 · 近期图片的日历兼容专项（未单独报告）
+
+项目负责人在 Windows 11 26H2 真机测试主线 [RC.14](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) 后反馈未发现问题。[验收记录](https://github.com/KnowSky404/Pinora/blob/6afff4dfa4d2738789ef0c141aa17de4d1db7b2b/docs/wiki/Windows-RC14.md)未单独列出包型、内部版本号、专项和升级回退结果。Preview 需独立验收。
 
 按[日历兼容 D1–D3](../specs/features/windows-recent-calendar.md)在隔离的 Windows 11 测试账户中使用合成 PNG 和旧版索引。避免调整设备时钟。
 
