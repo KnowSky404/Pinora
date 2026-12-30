@@ -1,11 +1,19 @@
 # Windows 分线变更记录
 
+## main · 0.9.0 · 正式版
+
+[下载与发行说明](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) · [校验值与验收记录](https://github.com/KnowSky404/Pinora/wiki/Windows-090) · [RC.14 至正式版的变更](https://github.com/KnowSky404/Pinora/compare/windows-v0.9.0-rc.14...windows-v0.9.0)
+
+- 以 [0.9.0-rc.14](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) 为功能基线。原生 Windows 线首个无后缀版本沿用 0.9.0，程序源码仅移除版本号中的 `-rc.14`。安装身份、运行时、设置和历史格式不变。
+- PRE.13 和 RC.14 可在「关于」中检查已发布的正式版，再手动下载同类包升级。正式版仅提示更新的正式版。与 Pinora Preview 的安装和数据保持独立。
+- [定版 PR #314](https://github.com/KnowSky404/Pinora/pull/314) 合并为 [`d8fe5314ec49d894a00a3a04e832b64dae1f43bb`](https://github.com/KnowSky404/Pinora/commit/d8fe5314ec49d894a00a3a04e832b64dae1f43bb)。公开包来自 [CI 52677099399 第 1 次运行](https://github.com/KnowSky404/Pinora/actions/runs/52677099399/attempts/1)。应用和安装器未签名，安装前请核对正式版摘要。
+
 ## main · 0.9.0-rc.14 · 2026-12-30 预发布
 
 [下载与发行说明](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) · [真机反馈与文件摘要](https://github.com/KnowSky404/Pinora/blob/6afff4dfa4d2738789ef0c141aa17de4d1db7b2b/docs/wiki/Windows-RC14.md) · [完整变更](https://github.com/KnowSky404/Pinora/compare/windows-v0.8.0-pre.13...windows-v0.9.0-rc.14)
 
-- 原生 Windows 线尚无稳定版。以上一次公开的 0.8.0-pre.13 为兼容基线，新增统一操作栏布局、图上文字与步骤编辑、远程服务配置及样图测试，按 0.y.z 规则递增次版本。下方 RC.1–13 的修复随此版交付。
-- 旧 PRE 的更新检查无法发现 RC，请[手动升级](https://github.com/KnowSky404/Pinora/wiki/Installation)。安装身份和用户数据目录不变。与 Preview 分开安装，设置和凭据不自动迁移。应用和安装器未签名。
+- RC.14 发布时原生 Windows 线尚无稳定版。以上一次公开的 0.8.0-pre.13 为兼容基线，新增统一操作栏布局、图上文字与步骤编辑、远程服务配置及样图测试，按 0.y.z 规则递增次版本。下方 RC.1–13 的修复随此版交付。
+- 旧 PRE 的更新检查无法发现 RC，升级到正式版请看[安装指南](https://github.com/KnowSky404/Pinora/wiki/Installation)。安装身份和用户数据目录不变。与 Preview 分开安装，设置和凭据不自动迁移。应用和安装器未签名。
 - [#306](https://github.com/KnowSky404/Pinora/pull/306) 修复近期图片中的日期超出系统日历范围时无法刷新和重开列表的问题。显示和搜索统一使用公历及本地时间。此前使用其他日历年份搜索的用户需改用公历年份。
 - 保留 RC13 的样图测试保护，不改写索引或迁移快照。回退后若遇到超出日历范围的日期，请先使用公历再打开。
 - 标签指向 [`2805c078b5cc1b75ab8bfcc9cf7d76a220635d96`](https://github.com/KnowSky404/Pinora/commit/2805c078b5cc1b75ab8bfcc9cf7d76a220635d96)。[发布工作流](https://github.com/KnowSky404/Pinora/actions/runs/52670218124)采用 [CI 52627801256 第 1 次运行](https://github.com/KnowSky404/Pinora/actions/runs/52627801256/attempts/1)的原包。

@@ -4,14 +4,14 @@
 
 | 工作 | 从哪里切出 | PR 目标 | 允许的版本 |
 | --- | --- | --- | --- |
-| 当前候选修复、兼容性或发布治理 | main → fix/* | main | 0.9.0-rc.N → 0.9.0 |
+| 当前正式版的文档和发布治理 | main → fix/* | main | 0.9.0 |
 | 已发布版本的紧急补丁 | main → hotfix/* | main | 同一维护线的新 PATCH |
 | 下一版功能与日常修复 | develop → feature/* 或 fix/* | develop | 0.10.0-alpha.N → beta.N |
 | 下一版冻结与验收 | develop 的指定提交 → release/0.10 | release/0.10，最终 PR 到 main | 0.10.0-rc.N |
 
 默认分支保留 main。长期只维护 main 和 develop。Alpha、Beta、RC、GA 是版本阶段，GA 使用无后缀版本。CI 产物、GitHub 草稿与公开发布各有独立的验收和授权。macOS 沿用自己的流程。
 
-1. 从最新 main 建立 develop，首个 PR 设置 0.10.0-alpha.1。建线瞬间继承的 RC 不能从 develop 出包发布。当前 main 的 RC 功能冻结，治理改动不改变应用和安装行为。
+1. main 维护 [0.9.0 正式版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0)，develop 自 0.10.0-alpha.1 起使用独立 Preview 通道。不得从 develop 发布主线版本。文档和治理改动保留已发布版本与资产。
 2. 小步提交，使用 Conventional Commits。PR 写明目标线、用户影响、版本理由、回退和同步计划。投向两条长期线和 release/* 的 PR 运行 Linux 与 Windows CI，按目标校验版本阶段。合并前核对实际 HEAD、本地与远端独立审查和 CI，变更后重验。短分支合并后再清理，保留未合入工作。
 3. 先在最早受影响的维护线修复。把修复提交用 `git cherry-pick -x <sha>` 带到从 develop 切出的 fix/*，解决冲突后另开 PR，记录来源与测试。冻结线也受影响时单独同步。保留各线版本、日志和安装身份。仅适用于旧版的修复记录免同步原因。不要整线互合。
 4. Beta 范围冻结、阻断项清零、上轮验收完成后，从明确的 develop SHA 切短期 release/X.Y，首个提交改为 X.Y.0-rc.1。复核与 main 的累计差异和修复覆盖。当前维护线完成交付后才允许该分支通过 PR 进入 main。不要用长期 develop 作为合并后自动删除的源分支。新 RC 必须在 main 重新取包验收。此时 develop 可开始下一 MINOR。GA 后不常驻同版本的 release 分支。

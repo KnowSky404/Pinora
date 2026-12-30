@@ -1,6 +1,6 @@
 # Windows 原生分发契约
 
-[0.9.0-rc.14](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) 是主线 Pinora 的预发布版。[文件摘要与验收记录](https://github.com/KnowSky404/Pinora/blob/6afff4dfa4d2738789ef0c141aa17de4d1db7b2b/docs/wiki/Windows-RC14.md)仅适用于该次主线归档。Pinora Preview 需要独立构建、验收和授权。
+[Windows 0.9.0 正式版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0)和[校验与验收记录](https://github.com/KnowSky404/Pinora/wiki/Windows-090)适用于主线 Pinora。Pinora Preview 需要独立构建、验收和授权。
 
 正式支持处于服务期的 **Windows 11 x64，24H2 / Build 26100 起**。安装器最小系统版本、SDK API 编译目标和当前候选面向 Build 26100，产品支持依据见 [ADR](decisions/0001-windows-native.md)。Windows 10、ARM64、x86 和 Windows Server 尚未列入正式支持。现有 CI 使用 Windows Server 2025 x64 验证构建和自动化。
 

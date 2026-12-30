@@ -1,6 +1,6 @@
 # Pinora
 
-This branch develops **Pinora Preview**, which installs and updates separately. The [Windows 0.9.0-rc.14 prerelease](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) and [Wiki](https://github.com/KnowSky404/Pinora/wiki) cover the main Pinora channel. Users of earlier PRE builds need to download the RC manually and verify its SHA-256 before running it.
+This branch develops **Pinora Preview**, which installs and updates separately. For the main Windows channel, download [Pinora 0.9.0](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) and see the [Wiki](https://github.com/KnowSky404/Pinora/wiki) and [SHA-256 checksums](https://github.com/KnowSky404/Pinora/wiki/Windows-090).
 
 Pinora is a local-first desktop tool for screenshots, image annotation, and pinned images. Development has moved to an independent Windows native app. The Windows candidate supports adjustable regions, annotations, clipboard copy, PNG/JPEG export, topmost pins and local Windows OCR.
 
