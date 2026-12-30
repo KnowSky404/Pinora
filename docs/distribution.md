@@ -1,8 +1,8 @@
 # Windows 原生分发契约
 
-正式支持处于服务期的 **Windows 11 x64，24H2 / Build 26100 起**。安装器最小系统版本、SDK API 编译目标和当前候选面向 Build 26100，产品支持依据见 [ADR](decisions/0001-windows-native.md)。Windows 10、ARM64、x86 和 Windows Server 尚未列入正式支持。现有 CI 使用 Windows Server 2025 x64 验证构建和自动化。
+正式支持处于服务期的 **Windows 11 x64，24H2 / Build 26100 起**。安装器最小系统版本、SDK API 编译目标和当前版本面向 Build 26100，产品支持依据见 [ADR](decisions/0001-windows-native.md)。Windows 10、ARM64、x86 和 Windows Server 尚未列入正式支持。现有 CI 使用 Windows Server 2025 x64 验证构建和自动化。
 
-[Windows 0.9.0-rc.14 预发布](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14)使用已验收的原始 CI 归档。参见[安装与升级](wiki/Installation.md)和[该归档的四项 SHA-256](wiki/Windows-RC14.md)。同版本号的后续 CI 构建不替换已发布的文件。
+[Windows 0.9.0 正式版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0)提供自包含安装版、轻量安装版、便携版和校验清单。请核对[正式版四项 SHA-256 与构建记录](wiki/Windows-090.md)。[RC.14 原始记录](wiki/Windows-RC14.md)仅适用于候选版。两版使用相同的安装身份，详见[安装与升级](wiki/Installation.md)。
 
 ## 每个版本需要的资产
 

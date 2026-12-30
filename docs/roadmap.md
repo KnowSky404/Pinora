@@ -2,9 +2,15 @@
 
 ## Windows 0.10 · Preview 开发线
 
-独立的 [develop 路线图](https://github.com/KnowSky404/Pinora/blob/develop/docs/roadmap.md)跟踪多屏与交互工作。RC.14 发布时该线为 [0.10.0-alpha.10](https://github.com/KnowSky404/Pinora/tree/7c9025b92f5a0dbcf77a25756698036b25da41d3)，未随本次发布。两条线按[双线流程](windows-branches.md)独立验证安装、升级、共存和卸载。
+独立的 [develop 路线图](https://github.com/KnowSky404/Pinora/blob/develop/docs/roadmap.md)跟踪多屏与交互工作。0.9.0 定版时该线为 [0.10.0-alpha.10](https://github.com/KnowSky404/Pinora/tree/9afdac76c48e877563e69110e500fd0e4e9d36aa)，独立构建、验收和发布。
 
-## Windows 0.9.0-rc.14 · 已预发布
+## Windows 0.9.0 · 正式版
+
+[Windows 0.9.0](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) 是原生 Windows 线首个正式版。它沿用 RC.14 的功能和数据格式。见[安装与升级](wiki/Installation.md)、[变更记录](windows-changes.md)和[构建与验证](wiki/Windows-090.md)。
+
+维护线后续兼容修复使用新的补丁版本。后续设备测试和签名工作按[设备清单](verification.md)和[发布规则](windows-release-policy.md)跟进。
+
+### 功能基线 · 0.9.0-rc.14
 
 [下载与发行说明](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) · [Windows 11 26H2 真机反馈与构建记录](wiki/Windows-RC14.md)
 
@@ -24,7 +30,7 @@
 - RC3 修复[滚动截图首帧归属](../specs/features/windows-frozen-scroll-target.md)。窗口在冻结期间或开始滚动前被替换，应停止并提示重新截图。
 - RC2 修复与 Preview 共存时的安装目录检查。保持现有功能、安装身份和数据格式。验证 Beta、RC1 原地升级与回退，复查两版的安装顺序和卸载。
 
-后续按[设备清单](verification.md)补齐各包型安装、升级、回退和关键流程的逐项记录。已发布文件保持不变。若有修复或转为稳定版，按[发布规则](windows-release-policy.md)重新定版、验收和授权。
+## 阶段规划
 
 | 阶段 | 交付重点及完成依据 |
 | --- | --- |

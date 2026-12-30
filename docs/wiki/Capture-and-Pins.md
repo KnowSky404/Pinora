@@ -1,6 +1,6 @@
 # 截图、长图与贴图
 
-适用于 Pinora Windows **0.9.0-rc.14**。第一次使用可以先做[截图贴图练习](https://github.com/KnowSky404/Pinora/wiki/Quick-Start)。
+适用于 Pinora Windows **0.9.0**。第一次使用可以先做[截图贴图练习](https://github.com/KnowSky404/Pinora/wiki/Quick-Start)。
 
 同一个键在不同窗口里有不同用途。框选后按 `L` 开始滚动截图，在贴图上按 `L` 则锁定位置和大小。
 
@@ -53,4 +53,4 @@
 - **找不到快存文件？** 右键单击托盘图标，选「定位上次快存文件」。默认位置是 Windows 下载目录下的 `Pinora` 文件夹。另存时，文件扩展名决定格式，可用 `.png`、`.jpg`、`.jpeg` 或 `.webp`。
 - **截图热键没反应？** 先从托盘选「区域截图」。左键双击托盘图标，进入「快捷键」检查是否禁用或冲突，换键后点「保存」。
 
-[完整使用指南](https://github.com/KnowSky404/Pinora/blob/2805c078b5cc1b75ab8bfcc9cf7d76a220635d96/docs/usage.md) · [常见问题](https://github.com/KnowSky404/Pinora/wiki/Troubleshooting) · [Wiki 首页](https://github.com/KnowSky404/Pinora/wiki)
+[完整使用指南](https://github.com/KnowSky404/Pinora/blob/windows-v0.9.0/docs/usage.md) · [常见问题](https://github.com/KnowSky404/Pinora/wiki/Troubleshooting) · [Wiki 首页](https://github.com/KnowSky404/Pinora/wiki)

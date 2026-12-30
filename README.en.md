@@ -6,13 +6,25 @@ Pinora is a local-first, native Windows screenshot tool. Adjust a capture region
 
 ## Download for Windows
 
-Pinora 0.9.0 supports in-service editions of **Windows 11 x64 starting with 24H2 (build 26100)**. Choose a version on [GitHub Releases](https://github.com/KnowSky404/Pinora/releases). The app and installers are unsigned. Verify the file against `SHA256SUMS` from the same release before running it.
+[Pinora 0.9.0 for Windows](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) is a **stable release** for in-service editions of **Windows 11 x64**, starting with 24H2 (build 26100).
 
-- **Self-contained installer** includes the runtime and is recommended for most users.
-- **Lightweight installer** requires the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
-- **Portable ZIP** includes the runtime. Extract all files to a separate folder, then run `Pinora.exe`.
+| Package | Download | Requirements |
+| --- | --- | --- |
+| Self-contained installer (recommended) | [Pinora-0.9.0-windows-x64-setup.exe](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0/Pinora-0.9.0-windows-x64-setup.exe) | Runtime included |
+| Lightweight installer | [Pinora-0.9.0-windows-x64-setup-lite.exe](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0/Pinora-0.9.0-windows-x64-setup-lite.exe) | Install the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) first |
+| Self-contained portable ZIP | [Pinora-0.9.0-windows-x64-portable.zip](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0/Pinora-0.9.0-windows-x64-portable.zip) | Runtime included. Extract all files and run `Pinora.exe`. |
 
-To upgrade from PRE.13 or RC.14, save your work, exit from the tray and use the same installer type. See [Installation and upgrades (Chinese)](https://github.com/KnowSky404/Pinora/wiki/Installation).
+**The installers and app are unsigned.** Windows may show an unknown publisher warning. Before running the file, compare its hash with the matching entry in [SHA256SUMS](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0/SHA256SUMS). If the hashes differ, do not run it. For the recommended installer, run this command in PowerShell from the download folder.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Pinora-0.9.0-windows-x64-setup.exe
+```
+
+## Upgrade
+
+- On `0.8.0-pre.13` or `0.9.0-rc.14`, open **About** from the tray menu and select **Check for updates**, or use the links above. Download and install updates manually. Stable builds only offer newer stable releases.
+- Save your work and exit from the tray. Use the same installer type and keep the original installation folder. Uninstall the self-contained edition before switching to the lightweight installer. See [Installation and upgrades (Chinese)](https://github.com/KnowSky404/Pinora/wiki/Installation).
+- Extract portable updates to a new folder. Portable and installed copies share capture preferences. If you also use Pinora Preview, keep the installation folders separate and avoid nesting them.
 
 ## Quick start
 
@@ -22,7 +34,7 @@ To upgrade from PRE.13 or RC.14, save your work, exit from the tray and use the 
 
 ## Privacy
 
-Capture and processing run locally by default. The recent images list and automatic encrypted storage are off by default. You can also save encrypted snapshots locally. Remote OCR, remote translation, and MicroBin uploads require your explicit choice and confirmation. Remote OCR sends the **entire image** in the recognition window, even when you select only a few words. Remote translation sends all the text in the input field. Uploads send the full PNG shown in the preview.
+Capture and processing run locally by default. Recent images and automatic encrypted storage are off by default. You can save encrypted snapshots locally. Remote services require your explicit choice and confirmation. Remote OCR sends the **entire image**, even if you select only a few words. Remote translation sends all the input text. MicroBin uploads the full PNG shown in the preview.
 
 ## Documentation and older versions
 
