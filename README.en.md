@@ -6,25 +6,13 @@ Pinora is a local-first, native Windows screenshot tool. Adjust a capture region
 
 ## Download for Windows
 
-[0.9.0-rc.14](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) is a **release candidate (prerelease)**. It supports in-service editions of **Windows 11 x64 starting with 24H2 (build 26100)**.
+Pinora 0.9.0 supports in-service editions of **Windows 11 x64 starting with 24H2 (build 26100)**. Choose a version on [GitHub Releases](https://github.com/KnowSky404/Pinora/releases). The app and installers are unsigned. Verify the file against `SHA256SUMS` from the same release before running it.
 
-| Package | Download | Requirements |
-| --- | --- | --- |
-| Self-contained installer (recommended) | [Pinora-0.9.0-rc.14-windows-x64-setup.exe](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0-rc.14/Pinora-0.9.0-rc.14-windows-x64-setup.exe) | Runtime included |
-| Lightweight installer | [Pinora-0.9.0-rc.14-windows-x64-setup-lite.exe](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0-rc.14/Pinora-0.9.0-rc.14-windows-x64-setup-lite.exe) | Install the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) first |
-| Self-contained portable ZIP | [Pinora-0.9.0-rc.14-windows-x64-portable.zip](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0-rc.14/Pinora-0.9.0-rc.14-windows-x64-portable.zip) | Runtime included. Extract all files and run `Pinora.exe`. |
+- **Self-contained installer** includes the runtime and is recommended for most users.
+- **Lightweight installer** requires the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+- **Portable ZIP** includes the runtime. Extract all files to a separate folder, then run `Pinora.exe`.
 
-**The installers and app are unsigned.** Windows may show an unknown publisher warning. Before running the file, use PowerShell in the download folder to compare its hash with the corresponding entry in [SHA256SUMS](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0-rc.14/SHA256SUMS). If the hashes differ, do not run it. For the recommended installer, use this command.
-
-```powershell
-Get-FileHash -Algorithm SHA256 .\Pinora-0.9.0-rc.14-windows-x64-setup.exe
-```
-
-## Upgrade
-
-- Older PRE builds cannot detect RC updates. Choose the matching package manually from the RC.14 downloads above.
-- Save your work, exit from the tray, and choose the original installation folder in the same type of installer. Uninstall the self-contained edition before switching to the lightweight installer. Extract portable updates to a new folder. Portable and installed copies share capture preferences.
-- RC.14 fixes a problem opening recent images with some system calendars. Dates now use the Gregorian calendar and local time for both display and search.
+To upgrade from PRE.13 or RC.14, save your work, exit from the tray and use the same installer type. See [Installation and upgrades (Chinese)](https://github.com/KnowSky404/Pinora/wiki/Installation).
 
 ## Quick start
 
