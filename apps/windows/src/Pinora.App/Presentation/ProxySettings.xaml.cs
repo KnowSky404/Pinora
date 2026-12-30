@@ -153,18 +153,7 @@ public partial class ProxySettings : UserControl
     internal string Route(ServiceKind kind)
     {
         if (draft.NeedsReview && !Confirmed) return Ui.Chinese ? "暂停发送" : "Sending paused";
-        var value = Value;
-        try
-        {
-            var mode = value.Resolve(kind switch
-            {
-                ServiceKind.RemoteOcr => value.Ocr,
-                ServiceKind.RemoteTranslation => value.Translation,
-                ServiceKind.MicroBin => value.Upload,
-                _ => throw new ArgumentException()
-            });
-            return ModeLabel(mode);
-        }
+        try { return ModeLabel(RemoteRoute.Resolve(kind, Value)); }
         catch (ArgumentException) { return Ui.Chinese ? "请检查代理" : "Check proxy"; }
     }
 }
