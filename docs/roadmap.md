@@ -1,10 +1,12 @@
 # Pinora 路线图
 
-## Windows 0.10.0-alpha.1 · 下一开发线
+## Windows 0.10 · Preview 开发线
 
-按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
+独立的 [develop 路线图](https://github.com/KnowSky404/Pinora/blob/develop/docs/roadmap.md)跟踪多屏与交互工作。RC.14 发布时该线为 [0.10.0-alpha.10](https://github.com/KnowSky404/Pinora/tree/7c9025b92f5a0dbcf77a25756698036b25da41d3)，未随本次发布。两条线按[双线流程](windows-branches.md)独立验证安装、升级、共存和卸载。
 
-## Windows 0.9.0-rc.14 · 候选阶段
+## Windows 0.9.0-rc.14 · 已预发布
+
+[下载与发行说明](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14) · [Windows 11 26H2 真机反馈与构建记录](wiki/Windows-RC14.md)
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
@@ -21,8 +23,8 @@
 - RC4 修复[加密文件清理误报](../specs/features/windows-archive-cleanup.md)。关闭或迁移暂存时，无法确认旧文件已删除就提示用户检查原位置。手动快照和分组沿用各自的失败提示。
 - RC3 修复[滚动截图首帧归属](../specs/features/windows-frozen-scroll-target.md)。窗口在冻结期间或开始滚动前被替换，应停止并提示重新截图。
 - RC2 修复与 Preview 共存时的安装目录检查。保持现有功能、安装身份和数据格式。验证 Beta、RC1 原地升级与回退，复查两版的安装顺序和卸载。
-- 复核最终 main 提交的 Windows CI、三种包及摘要，按[设备清单](verification.md)实测安装、升级、回退和关键流程。
-- 按[发布规则](windows-release-policy.md)单独核准对外发布。若需修复，使用新的候选编号并重新验证。
+
+后续按[设备清单](verification.md)补齐各包型安装、升级、回退和关键流程的逐项记录。已发布文件保持不变。若有修复或转为稳定版，按[发布规则](windows-release-policy.md)重新定版、验收和授权。
 
 | 阶段 | 交付重点及完成依据 |
 | --- | --- |
