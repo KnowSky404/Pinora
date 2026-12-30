@@ -2,7 +2,7 @@
 
 ## 当前公开候选 · 0.9.0-rc.14
 
-项目负责人在 Windows 11 26H2 真机测试后反馈未发现问题，并批准[本次预发布](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14)。[验收记录](wiki/Windows-RC14.md)列出提交、构建、三个包及校验清单的 SHA-256。具体包型、数值内部版本号、逐项操作及升级回退路径未单独报告。以下历史清单和专项用例按各自证据保留。
+项目负责人在 Windows 11 26H2 真机测试后反馈未发现问题，并批准[本次预发布](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0-rc.14)。[验收记录](wiki/Windows-RC14.md)列出提交、构建、三个包及校验清单的 SHA-256。具体包型、Windows 内部版本号、逐项操作及升级回退路径未单独报告。以下历史清单和专项用例按各自证据保留。
 
 M1 后新增选区调整、标注、导出、设置与 OCR 的[缺陷及现场清单](migration/windows-local.md)。下文保留历史候选记录。
 

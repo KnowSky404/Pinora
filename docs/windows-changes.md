@@ -6,7 +6,6 @@
 
 - 原生 Windows 线尚无稳定版。以上一次公开的 0.8.0-pre.13 为兼容基线，新增统一操作栏布局、图上文字与步骤编辑、远程服务配置及样图测试，按 0.y.z 规则递增次版本。下方 RC.1–13 的修复随此版交付。
 - 旧 PRE 的更新检查无法发现 RC，请[手动升级](wiki/Installation.md)。安装身份和用户数据目录不变。与 Preview 分开安装，设置和凭据不自动迁移。应用和安装器未签名。
-
 - [#306](https://github.com/KnowSky404/Pinora/pull/306) 修复近期图片中的日期超出系统日历范围时无法刷新和重开列表的问题。显示和搜索统一使用公历及本地时间。此前使用其他日历年份搜索的用户需改用公历年份。
 - 保留 RC13 的样图测试保护，不改写索引或迁移快照。回退后若遇到超出日历范围的日期，请先使用公历再打开。
 - 标签指向 [`2805c078b5cc1b75ab8bfcc9cf7d76a220635d96`](https://github.com/KnowSky404/Pinora/commit/2805c078b5cc1b75ab8bfcc9cf7d76a220635d96)。[发布工作流](https://github.com/KnowSky404/Pinora/actions/runs/52670218124)采用 [CI 52627801256 第 1 次运行](https://github.com/KnowSky404/Pinora/actions/runs/52627801256/attempts/1)的原包。
