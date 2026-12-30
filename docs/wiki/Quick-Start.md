@@ -1,6 +1,6 @@
 # 把新的会议时间贴在桌面上
 
-适用于 Pinora Windows **0.9.0-rc.14**。还没装好？先看[安装指南](https://github.com/KnowSky404/Pinora/wiki/Installation)。
+适用于 Pinora Windows **0.9.0**。还没装好？先看[安装指南](https://github.com/KnowSky404/Pinora/wiki/Installation)。
 
 先把新时间标在截图上，贴到桌面方便随时查看。再从贴图保存 PNG，退出 Pinora 后也能查到。
 

@@ -2,7 +2,7 @@
 
 ## 安装与升级
 
-Pinora 0.9.0 支持仍在服务期的 Windows 11 x64（24H2 / 内部版本 26100 起）。在「设置 → 关于」检查更新后，请从 [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) 手动下载对应包型。应用和安装器未签名，运行前请按[安装指南](https://github.com/KnowSky404/Pinora/wiki/Installation)核对同一版本的 SHA-256。首次使用可从[截图和贴图练习](https://github.com/KnowSky404/Pinora/wiki/Quick-Start)开始。
+Pinora [0.9.0 正式版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0)支持仍在服务期的 Windows 11 x64（24H2 / 内部版本 26100 起）。PRE.13 和 RC.14 可在「关于」中检查更新，再手动下载相同包型。应用和安装器未签名，请先按[安装指南](wiki/Installation.md)核对正式版的 SHA-256。首次使用可从[截图和贴图练习](wiki/Quick-Start.md)开始。
 
 点击安装前，确认页会显示「全新安装」「同版本覆盖安装」或「覆盖安装」。跨版本覆盖时，箭头左侧是已安装版本，右侧是本次安装版本。相同版本号的不同体验包也会显示为同版本覆盖。完成页可勾选「打开 Pinora」，点击完成后直接进入设置。默认不勾选。静默安装不会启动应用。
 

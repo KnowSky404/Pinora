@@ -1,10 +1,14 @@
 # 常见问题
 
-适用于 Pinora Windows 0.9.0-rc.14。遇到安装、依赖或旧 PRE 版检查不到更新的问题，请先看[安装与升级](https://github.com/KnowSky404/Pinora/wiki/Installation)。
+适用于 Pinora Windows 0.9.0。遇到安装、依赖或版本升级问题，请先看[安装与升级](https://github.com/KnowSky404/Pinora/wiki/Installation)。
 
 ## 启动后没有主窗口
 
 普通启动后 Pinora 驻留在任务栏托盘。展开时钟附近的隐藏图标，双击 Pinora 打开设置，右键单击可截图或退出。关闭设置后程序继续运行。
+
+## 为什么检查更新时看不到 Preview
+
+0.9.0 正式版只会提示更新的 Windows 正式版。Pinora Preview 单独安装和更新。若仍在使用 RC.14，可从「关于」检查更新，也可以[手动下载 0.9.0](https://github.com/KnowSky404/Pinora/wiki/Installation)。核对文件时请使用[正式版校验值](https://github.com/KnowSky404/Pinora/wiki/Windows-090)。
 
 ## 按快捷键没有反应，或把设置窗口截进去了
 

@@ -1,6 +1,6 @@
 # 本地数据与隐私
 
-Pinora Windows 0.9.0-rc.14 默认在本机截图、标注、识别文字和条码。准备分享图片时，先裁去无关区域。对必须保密的内容，请用不透明的实色完全覆盖，再打开导出的文件检查。模糊和马赛克仍可能泄露信息。
+Pinora Windows 0.9.0 默认在本机截图、标注、识别文字和条码。准备分享图片时，先裁去无关区域。对必须保密的内容，请用不透明的实色完全覆盖，再打开导出的文件检查。模糊和马赛克仍可能泄露信息。
 
 ## 图片去了哪里
 
@@ -16,6 +16,10 @@ Pinora Windows 0.9.0-rc.14 默认在本机截图、标注、识别文字和条�
 
 本机加密数据仍可能被同一 Windows 账户下的其他程序读取。星标无法阻止超限淘汰，重要图片请另存。若暂存同步失败，请先解决目录访问问题并重试，强制退出可能让已删除的图片再次出现。
 
+## 检查更新
+
+在「关于」点击「检查更新」后，Pinora 会向 GitHub 查询公开发行信息。检查更新不上传截图或识别结果。
+
 ## 确认发送前检查范围
 
 - **远程 OCR** 会发送识别窗口里的**整张原图**。框选几个词只影响本地选取。若只想发送一小段，请先重新截图缩小范围。
@@ -29,4 +33,4 @@ Pinora Windows 0.9.0-rc.14 默认在本机截图、标注、识别文字和条�
 
 先按原地址和用途删除不再需要的已存凭据，再删除服务配置。两者分开保存在 Windows 凭据管理器中。检查手动快照、自动暂存、已保存的贴图分组、导出文件及系统剪贴板。忘记失效的暂存目录只会移除位置记录，请在恢复访问后检查原目录。
 
-[完整数据说明](https://github.com/KnowSky404/Pinora/blob/2805c078b5cc1b75ab8bfcc9cf7d76a220635d96/docs/usage.md) · [常见问题](https://github.com/KnowSky404/Pinora/wiki/Troubleshooting) · [首页](https://github.com/KnowSky404/Pinora/wiki)
+[完整数据说明](https://github.com/KnowSky404/Pinora/blob/windows-v0.9.0/docs/usage.md) · [常见问题](https://github.com/KnowSky404/Pinora/wiki/Troubleshooting) · [首页](https://github.com/KnowSky404/Pinora/wiki)

@@ -6,13 +6,25 @@ Pinora 是一款本地优先的 Windows 原生截图工具。你可以调整选�
 
 ## 下载 Windows 版
 
-Pinora 0.9.0 支持仍在服务期内的 **Windows 11 x64（24H2 / 内部版本 26100 起）**。从 [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) 选择对应版本。应用和安装器均未签名，请在运行前核对该版本的 `SHA256SUMS`。
+[Pinora 0.9.0 正式版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) 支持仍在服务期内的 **Windows 11 x64**，最低为 24H2（内部版本 26100）。
 
-- **自包含安装版** 自带运行时，推荐大多数用户使用。
-- **轻量安装版** 需要先安装 [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)。
-- **便携版** 自带运行时。完整解压 ZIP 到独立目录，再运行 `Pinora.exe`。
+| 选择 | 下载 | 运行要求 |
+| --- | --- | --- |
+| 自包含安装版（推荐） | [Pinora-0.9.0-windows-x64-setup.exe](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0/Pinora-0.9.0-windows-x64-setup.exe) | 自带运行时 |
+| 轻量安装版 | [Pinora-0.9.0-windows-x64-setup-lite.exe](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0/Pinora-0.9.0-windows-x64-setup-lite.exe) | 需先安装 [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| 自包含便携版 | [Pinora-0.9.0-windows-x64-portable.zip](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0/Pinora-0.9.0-windows-x64-portable.zip) | 自带运行时，完整解压后运行 `Pinora.exe` |
 
-从 PRE.13 或 RC.14 升级时，先保存工作并从托盘退出，再使用同类型安装包。详见[安装与升级](https://github.com/KnowSky404/Pinora/wiki/Installation)。
+**安装器和应用未签名**，Windows 可能提示发布者未知。运行前，请在下载目录用 PowerShell 核对 [SHA256SUMS](https://github.com/KnowSky404/Pinora/releases/download/windows-v0.9.0/SHA256SUMS) 中的同名文件摘要。不一致时请勿运行。以下命令以推荐安装版为例。
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Pinora-0.9.0-windows-x64-setup.exe
+```
+
+## 升级
+
+- 从 `0.8.0-pre.13` 或 `0.9.0-rc.14` 升级，可从托盘打开「关于」，点击「检查更新」，或直接使用上方链接。更新需手动下载安装。升级到 0.9.0 后，检查更新只显示后续正式版。
+- 保存工作并从托盘退出。安装版用同类型安装包覆盖原目录。自包含安装版改用轻量版前，请先卸载自包含版。详见[安装与升级](https://github.com/KnowSky404/Pinora/wiki/Installation)。
+- 便携版解压到新目录，与安装版共用截图偏好。若同时安装 Pinora Preview，请使用独立且互不嵌套的安装目录。
 
 ## 快速使用
 
@@ -22,7 +34,7 @@ Pinora 0.9.0 支持仍在服务期内的 **Windows 11 x64（24H2 / 内部版本 
 
 ## 隐私
 
-截图和处理默认在本机完成。近期图片列表和自动加密暂存默认关闭，也可手动保存本机加密快照。远程 OCR、远程翻译和 MicroBin 上传需要主动选择并确认。远程 OCR 发送识别窗口中的**整张图片**，即使只选中了几个字。远程翻译发送全部待译文字，上传发送预览中的完整 PNG。
+截图和处理默认在本机完成。近期图片列表和自动加密暂存默认关闭，可手动保存本机加密快照。远程服务需要主动选择并确认。远程 OCR 会发送**整张图片**，即使只选中了几个字。远程翻译发送全部待译文字，MicroBin 上传预览中的完整 PNG。
 
 ## 文档与旧版
 
