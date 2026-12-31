@@ -85,6 +85,8 @@ public sealed class ReplayOriginTests
             {
                 string expected = memory.Replay == null ? Ui.StoredDesktopRemovedFForLive : Ui.StoredDesktopFForLiveCapture;
                 Assert.Contains("F5", expected);
+                Assert.Contains(locale == "zh-CN" ? "回放" : "Replay", expected);
+                Assert.Equal(memory.Replay == null, expected.Contains(locale == "zh-CN" ? "已清除" : "cleared"));
                 Assert.All(windows, window =>
                 {
                     var message = Message(window);
