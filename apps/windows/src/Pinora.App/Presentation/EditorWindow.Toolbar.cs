@@ -46,7 +46,22 @@ public partial class EditorWindow
         foreach (var command in ToolbarRegistry.Commands.Where(c => c.IsDrawing))
             toolbarActions.Add(command.Id, ToolButton(Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(command.Id))));
         foreach (var (id, button) in toolbarActions)
+        {
             if (button is Button) AutomationProperties.SetAutomationId(button, $"AnnotationAction-{id}");
+            // Escape can cancel a draft or a selection without exiting the editor.
+            AutomationProperties.SetAcceleratorKey(button, id switch
+            {
+                "tools-toggle" => "E",
+                "select" => "V",
+                "undo" => "Ctrl+Z",
+                "redo" => "Ctrl+Y",
+                "copy" => "Ctrl+C",
+                "pin" => "Ctrl+T",
+                "save" => "Ctrl+S",
+                "quick-save" => "Ctrl+Shift+S",
+                _ => ""
+            });
+        }
 
         ProjectToolbar();
         SizeChanged += (_, _) =>
@@ -115,6 +130,7 @@ public partial class EditorWindow
                 CommandIcon.ApplyAction(apply, "\uE73E", AutomationProperties.GetName(PinCommand));
                 CommandIcon.MakePrimary(apply);
                 AutomationProperties.SetAutomationId(apply, "AnnotationApplyToPin");
+                AutomationProperties.SetAcceleratorKey(apply, AutomationProperties.GetAcceleratorKey(PinCommand));
                 apply.Click += PinClick;
                 Commands.Children.Add(apply);
             }
@@ -195,8 +211,8 @@ public partial class EditorWindow
             {
                 var button = toolbarActions[id];
                 string prefix = compactToolbar ? ToolbarLabels.Group(group.Id) + " · " : "";
-                var item = CommandIcon.ActionItem(button, id, AutomationProperties.GetName(button), prefix);
-                if (id == "pin" && applyToPin) item.Header = Ui.Chinese ? "应用到当前贴图" : "Apply to pin";
+                var label = id == "pin" && applyToPin ? (Ui.Chinese ? "应用到当前贴图" : "Apply to pin") : null;
+                var item = CommandIcon.ActionItem(button, id, prefix, label);
                 item.Click += (_, _) =>
                 {
                     if (!Workspace.IsEnabled || !button.IsEnabled) return;

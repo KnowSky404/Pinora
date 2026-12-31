@@ -70,6 +70,23 @@ internal sealed partial class OverlayWindow
             button.Content = CommandIcon.DrawingSymbol(command.Id);
             captureActions.Add(command.Id, button);
         }
+        // Enter depends on the completion preference and focus. Advertise the fixed key.
+        foreach (var (id, button) in captureActions)
+            AutomationProperties.SetAcceleratorKey(button, id switch
+            {
+                "cancel" => "Esc",
+                "tools-toggle" or "annotate" => "E",
+                "copy" => "C",
+                "pin" => "P",
+                "save" => "S",
+                "quick-save" => "Q",
+                "ocr" => "O",
+                "scan" => "B",
+                "scroll" => "L",
+                "size" => "D",
+                "magnifier" when showLoupe => "M",
+                _ => ""
+            });
         MoreMenu.PreviewKeyDown += MenuKeyDown;
         LoupeMenu.PreviewKeyDown += MenuKeyDown;
         ConfigureMenu(LoupeMenu, "CaptureMagnifierMenu", Ui.LoupeOptions);
@@ -82,6 +99,7 @@ internal sealed partial class OverlayWindow
         var history = new Button();
         ConfigureCommand(history, "\uE81C", Ui.CaptureReplayHistory, "CaptureHistory",
             () => ToolRequested?.Invoke(Key.PageUp));
+        AutomationProperties.SetAcceleratorKey(history, "Page Up");
         captureActions["history"] = history;
         expandedWidth = 0;
     }
@@ -164,9 +182,8 @@ internal sealed partial class OverlayWindow
         foreach (string id in group.Children)
         {
             var button = captureActions[id];
-            string title = button == size ? Ui.ExactPositionAndDimensionsG : AutomationProperties.GetName(button);
             string prefix = compactBar ? ToolbarLabels.Group(group.Id) + " · " : "";
-            var item = CommandIcon.ActionItem(button, id, title, prefix);
+            var item = CommandIcon.ActionItem(button, id, prefix);
             item.Click += (_, _) =>
             {
                 if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

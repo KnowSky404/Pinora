@@ -97,6 +97,37 @@ public sealed class ToolbarVisualTests
         return bitmap;
     }
 
+    internal static void SaveMenuSample(ContextMenu menu, string name)
+    {
+        menu.UpdateLayout();
+        Assert.True(menu.IsVisible);
+        Assert.InRange(menu.ActualWidth, 90, 540);
+        var root = Assert.IsAssignableFrom<FrameworkElement>(VisualTreeHelper.GetChild(menu, 0));
+        Assert.True(root.ActualHeight >= 3 * 32);
+        SaveSample(root, name, false, 1.25);
+        foreach (var command in menu.Items.OfType<MenuItem>().Where(item => item.InputGestureText.Length > 0))
+        {
+            var labels = Labels(command).Where(label => label.IsVisible).ToArray();
+            var title = Assert.Single(labels, label => label.Text == (string)command.Header);
+            var keys = Assert.Single(labels, label => label.Text == command.InputGestureText);
+            double right = title.TranslatePoint(new Point(title.ActualWidth, 0), command).X;
+            double left = keys.TranslatePoint(new Point(), command).X;
+            Assert.True(title.ActualWidth > 0 && keys.ActualWidth > 0);
+            Assert.InRange(right, 0, left + 0.5);
+            Assert.InRange(left + keys.ActualWidth, 1, command.ActualWidth + 1);
+        }
+
+        static IEnumerable<TextBlock> Labels(DependencyObject parent)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if (child is TextBlock block) yield return block;
+                else foreach (var label in Labels(child)) yield return label;
+            }
+        }
+    }
+
     private static void SaveSample(FrameworkElement mat, string name, bool dark, double scale)
     {
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES")))

@@ -2,6 +2,8 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.10 [操作栏快捷键 S1–S4](../specs/features/windows-toolbar-shortcuts.md) 在菜单右侧和辅助功能中说明框选、编辑与贴图原位标注的固定操作键。
+
 - Alpha.10 同步 [RC.2 色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，额外验证整图缩略、继续编辑和完整输出。
 
 - Alpha.10 同步 [RC10 的最大化贴图恢复](../specs/features/windows-maximized-pins.md)，检查工具栏主动聚焦和被动显示。
