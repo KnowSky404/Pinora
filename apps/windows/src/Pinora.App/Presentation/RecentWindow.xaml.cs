@@ -38,8 +38,11 @@ internal partial class RecentWindow : Window
         Closed += (_, _) => lifetime.Cancel();
         InitializeComponent();
         DialogLayout.Track(this);
-        // Leave room for the organization row and a wrapped command bar on short displays.
-        Panel.SizeChanged += (_, _) => HeaderArea.MaxHeight = Panel.ActualHeight * .4;
+        Panel.SizeChanged += (_, _) => FitHeader();
+        CacheAlert.SizeChanged += (_, _) => FitHeader();
+        CacheAlert.IsVisibleChanged += (_, _) => FitHeader();
+        Filters.SizeChanged += (_, _) => FitHeader();
+        StorageRow.SizeChanged += (_, _) => FitHeader();
         Shape.ItemsSource = Ui.Chinese ? new[] { "全部方向", "横图", "竖图", "方图" } :
             new[] { "All shapes", "Landscape", "Portrait", "Square" };
         Sort.ItemsSource = Ui.Chinese ? new[] { "最新优先", "最早优先", "像素从多到少", "像素从少到多" } :
@@ -65,6 +68,17 @@ internal partial class RecentWindow : Window
         Limit.ItemsSource = Enumerable.Range(1, 20);
         Limit.SelectedItem = recent.Limit;
         Refresh();
+    }
+
+    private void FitHeader()
+    {
+        // Keep the preview and commands available. If the warning leaves room only for
+        // filters, avoid showing half of "Clear all" next to "Remove selected".
+        HeaderArea.MaxHeight = Panel.ActualHeight * .4;
+        double available = HeaderArea.MaxHeight - CacheAlert.DesiredSize.Height;
+        double filters = Filters.DesiredSize.Height;
+        HeaderScroll.MaxHeight = CacheAlert.IsVisible && filters > 0 && filters <= available &&
+            filters + StorageRow.DesiredSize.Height > available ? filters : double.PositiveInfinity;
     }
 
     private RecentImage[] VisibleEntries() =>

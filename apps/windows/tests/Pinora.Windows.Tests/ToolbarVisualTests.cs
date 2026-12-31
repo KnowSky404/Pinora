@@ -174,14 +174,46 @@ public sealed class ToolbarVisualTests
                     Assert.Same(Assert.IsType<RecentImage>(gallery.List.SelectedItem).Image, gallery.Preview.Source);
                 }
 
+                void CheckInHeader(FrameworkElement item)
+                {
+                    var scroll = gallery.HeaderScroll;
+                    var start = item.TranslatePoint(default, scroll);
+                    Assert.InRange(start.Y, -1, scroll.ViewportHeight - item.ActualHeight + 1);
+                }
+
                 CheckSelection();
+                CheckInHeader(gallery.Filters);
+                Assert.True(gallery.StorageRow.TranslatePoint(default, gallery.HeaderScroll).Y >=
+                    gallery.HeaderScroll.ViewportHeight - 1);
+                Assert.True(gallery.EntryName.ActualWidth >= 80);
                 gallery.EntryName.Text = "Draft";
+                Assert.True(gallery.Limit.Focus());
+                gallery.UpdateLayout();
+                CheckInHeader(gallery.Limit);
+                Assert.True(gallery.Limit.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+                Assert.Same(gallery.Clear, Keyboard.FocusedElement);
+                CheckSelection();
+                CheckInHeader(gallery.Clear);
+                Assert.True(gallery.Clear.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous)));
+                Assert.Same(gallery.Limit, Keyboard.FocusedElement);
                 Assert.True(gallery.EntryName.Focus());
                 gallery.HeaderScroll.ScrollToBottom();
                 CheckSelection();
                 Assert.True(gallery.HeaderScroll.VerticalOffset > 0);
                 Assert.Same(gallery.EntryName, Keyboard.FocusedElement);
                 Assert.Equal("Draft", gallery.EntryName.Text);
+                gallery.Width = 960;
+                gallery.Height = 650;
+                gallery.UpdateLayout();
+                gallery.HeaderScroll.ScrollToTop();
+                CheckSelection();
+                CheckInHeader(gallery.Filters);
+                CheckInHeader(gallery.StorageRow);
+                Assert.Equal("Draft", gallery.EntryName.Text);
+                Assert.Same(gallery.EntryName, Keyboard.FocusedElement);
+                gallery.Width = 540;
+                gallery.Height = 480;
+                CheckSelection();
                 gallery.List.SelectAll();
                 Assert.Equal(2, gallery.List.SelectedItems.Count);
                 CheckSelection();
@@ -205,6 +237,7 @@ public sealed class ToolbarVisualTests
                 StaThread.Until(() => gallery.Panel.IsEnabled);
                 gallery.UpdateLayout();
                 Assert.False(cache.PendingSave || cache.Failed || cache.Enabled);
+                Assert.Equal(double.PositiveInfinity, gallery.HeaderScroll.MaxHeight);
                 Assert.True(gallery.StorageNotice.IsVisible);
                 Assert.True(gallery.Status.IsVisible);
                 Assert.Equal(pending ? Pinora.App.Ui.Done : Pinora.App.Ui.Chinese ? "旧暂存文件可能仍在原目录。" :
