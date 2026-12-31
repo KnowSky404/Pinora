@@ -34,10 +34,31 @@ public sealed class ToolbarVisualTests
         var overlay = new OverlayWindow(area, image, preferences: new() { EditOnDone = edit, SmartWindowSelection = true });
         try
         {
+            ApplyTheme(overlay, false);
             overlay.ShowOnDisplay();
             var content = Assert.IsType<Grid>(overlay.Content);
             var surface = content.Children.OfType<SelectionSurface>().Single();
             var dpi = VisualTreeHelper.GetDpi(surface);
+            var note = content.Children.OfType<TextBlock>().Single();
+            void CheckNotice()
+            {
+                overlay.UpdateLayout();
+                var start = note.TranslatePoint(default, surface);
+                Assert.True(note.IsVisible && note.ActualWidth > 0 && note.ActualHeight > 0);
+                var bounds = surface.LabelBounds(dpi);
+                Assert.False(bounds.IsEmpty);
+                Assert.False(bounds.Intersects(new(start.X, start.Y, note.ActualWidth, note.ActualHeight)));
+            }
+
+            overlay.PreviewWindow(area);
+            overlay.UpdateLayout();
+            var initial = surface.LabelBounds(dpi);
+            overlay.Note(Pinora.App.Ui.FullDesktopRetainedInMemoryF);
+            CheckNotice();
+            SaveSample(content, $"window-notice-{width}", false, 1.25);
+            overlay.Note("");
+            overlay.UpdateLayout();
+            Assert.Equal(initial, surface.LabelBounds(dpi));
             overlay.PreviewWindow(box);
             overlay.UpdateLayout();
             string preview = surface.LabelText(dpi);
@@ -58,6 +79,11 @@ public sealed class ToolbarVisualTests
             else Assert.DoesNotContain(edit ? "select window" : "选窗口", selected);
             Assert.InRange(surface.LabelBounds(dpi).Right, 0, content.ActualWidth);
             SaveSample(content, $"selection-hint-{width}", false, 1.25);
+            overlay.Note(Pinora.App.Ui.StoredDesktopFForLiveCapture);
+            CheckNotice();
+            overlay.ShowActions(area);
+            CheckNotice();
+            SaveSample(content, $"selection-notice-{width}", false, 1.25);
         }
         finally { overlay.Close(); }
     });

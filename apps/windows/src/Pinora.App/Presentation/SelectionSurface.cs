@@ -24,6 +24,7 @@ internal sealed class SelectionSurface : FrameworkElement
     private Label? guided;
     private (int Width, int Height, double Dpi, bool HighContrast, double Room, string? Guidance) labelKey;
     private DipRect toolbar;
+    private DipRect notice;
     private static readonly Typeface Face = new("Segoe UI");
 
     public SelectionSurface(BitmapSource image, PixelRect display, CapturePreferences? preferences = null)
@@ -160,10 +161,11 @@ internal sealed class SelectionSurface : FrameworkElement
         MeasureLabel(dpi, viewport.Width, guidance);
         if (guided is { } candidate)
         {
-            var bounds = CaptureChromeLayout.Label(viewport, visible, candidate.Size, toolbar);
-            if (!bounds.Intersects(toolbar) && bounds.Height >= candidate.Size.Height) return (bounds, candidate);
+            var bounds = CaptureChromeLayout.Label(viewport, visible, candidate.Size, toolbar, notice);
+            if (!bounds.Intersects(toolbar) && !bounds.Intersects(notice) && bounds.Height >= candidate.Size.Height)
+                return (bounds, candidate);
         }
-        return (CaptureChromeLayout.Label(viewport, visible, dimensions.Size, toolbar), dimensions);
+        return (CaptureChromeLayout.Label(viewport, visible, dimensions.Size, toolbar, notice), dimensions);
     }
 
     internal DipRect LabelBounds(DpiScale dpi) => LayoutLabel(dpi).Bounds;
@@ -173,6 +175,13 @@ internal sealed class SelectionSurface : FrameworkElement
     {
         if (toolbar == bounds) return;
         toolbar = bounds;
+        InvalidateVisual();
+    }
+
+    internal void ReserveNotice(DipRect bounds)
+    {
+        if (notice == bounds) return;
+        notice = bounds;
         InvalidateVisual();
     }
 

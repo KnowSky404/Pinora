@@ -44,10 +44,22 @@ internal sealed partial class OverlayWindow : Window
 
     private void ShowNote(string text)
     {
-        note.VerticalAlignment = actions.IsVisible && toolbarBounds.Y < ActualHeight / 2
-            ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         note.Text = text;
         note.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible;
+        PositionNote();
+    }
+
+    private void PositionNote()
+    {
+        if (note.Visibility != Visibility.Visible)
+        {
+            surface.ReserveNotice(default);
+            return;
+        }
+        bool bottom = actions.IsVisible && toolbarBounds.Y < ActualHeight / 2;
+        note.VerticalAlignment = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        surface.ReserveNotice(new((ActualWidth - note.ActualWidth) / 2, bottom ? ActualHeight - note.ActualHeight : 0,
+            note.ActualWidth, note.ActualHeight));
     }
 
     public void Replace(BitmapSource image) => surface.Replace(image);
@@ -88,6 +100,7 @@ internal sealed partial class OverlayWindow : Window
         SetValue(AutomationProperties.NameProperty, Title);
 
         surface = new SelectionSurface(image, display, preferences);
+        note.SizeChanged += (_, _) => PositionNote();
         surface.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
@@ -157,6 +170,7 @@ internal sealed partial class OverlayWindow : Window
         toolbar.SizeChanged += (_, e) => PositionToolbar(e.NewSize);
         SizeChanged += (_, e) =>
         {
+            PositionNote();
             if (!e.WidthChanged || !actions.IsVisible || EditingSize || inlineEditor != null) return;
             CloseCaptureMenus();
             toolbar.MaxWidth = ActualWidth;
@@ -257,6 +271,7 @@ internal sealed partial class OverlayWindow : Window
         buttons.Visibility = Visibility.Visible;
         actions.Visibility = fields.Visibility = Visibility.Collapsed;
         if (note.Text != sessionNote) ShowNote(sessionNote);
+        else PositionNote();
         CloseCaptureMenus();
         surface.ReserveToolbar(default);
         SetGuidance(null);
@@ -350,6 +365,7 @@ internal sealed partial class OverlayWindow : Window
         Canvas.SetLeft(toolbar, toolbarBounds.X);
         Canvas.SetTop(toolbar, toolbarBounds.Y);
         if (actions.IsVisible) surface.ReserveToolbar(toolbarBounds);
+        PositionNote();
     }
 
     internal static bool AcceptShortcut(Key key, ModifierKeys modifiers) => modifiers switch
