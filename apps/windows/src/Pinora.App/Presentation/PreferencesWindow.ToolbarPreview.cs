@@ -16,7 +16,6 @@ public partial class PreferencesWindow
     {
         "history" => Ui.Chinese ? "历史截图" : "Capture history",
         "output-options" => Ui.Chinese ? "输出样式" : "Output style",
-        "area-brush" when !Ui.Chinese => "Area brush",
         _ => ToolbarLabels.Command(id)
     };
 

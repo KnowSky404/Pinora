@@ -66,6 +66,8 @@ public sealed class ToolbarShortcutTests
             Assert.Same(copy, ButtonById(bar, "CaptureCopy"));
             CheckKey(copy, "C");
             Open(bar, "CaptureMore", overlay.MoreMenu);
+            Assert.Equal(Ui.Chinese ? "区域填充" : "Area brush",
+                CheckItem(overlay.MoreMenu, "CaptureToolAreaBrush", "").Header);
             CheckItem(overlay.MoreMenu, "CaptureAnnotate", "E");
             CheckItem(overlay.MoreMenu, "CapturePin", "P");
             CheckItem(overlay.MoreMenu, "CaptureSave", "S");
@@ -130,6 +132,8 @@ public sealed class ToolbarShortcutTests
             host.UpdateLayout();
             if (pin) CheckKey(ButtonById(bar, "AnnotationApplyToPin"), "Ctrl+T");
             Open(bar, "AnnotationGroup-rescue", editor.AnnotationMenu);
+            Assert.Equal(Ui.Chinese ? "区域填充" : "Area brush",
+                CheckItem(editor.AnnotationMenu, "AnnotationToolAreaBrush", "").Header);
             CheckItem(editor.AnnotationMenu, "AnnotationAction-undo", "Ctrl+Z");
             CheckItem(editor.AnnotationMenu, "AnnotationAction-redo", "Ctrl+Y");
             CheckItem(editor.AnnotationMenu, "AnnotationAction-save", "Ctrl+S");

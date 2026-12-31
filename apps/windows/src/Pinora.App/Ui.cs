@@ -536,7 +536,7 @@ public static class Ui
     public static string FixedEffect => Chinese ? "像素效果的位置固定，请用上方控件调整。" : "Adjust the effect above. Its position is fixed.";
     public static string EmptyAnnotation => Chinese ? "请输入文字，或使用删除按钮移除标注。" : "Enter text or use Delete to remove this annotation.";
     public static string DeleteMark => Chinese ? "删除标注 (Delete)" : "Delete annotation (Delete)";
-    public static string AreaBrush => Chinese ? "区域填充" : "AreaBrush";
+    public static string AreaBrush => Chinese ? "区域填充" : "Area brush";
     public static string Solid => Chinese ? "实线" : "Solid";
     public static string Dashed => Chinese ? "虚线" : "Dashed";
     public static string Dotted => Chinese ? "点线" : "Dotted";
