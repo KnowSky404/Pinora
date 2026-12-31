@@ -121,7 +121,7 @@ internal partial class RecentWindow : Window
 
     private void ZoomClick(object sender, RoutedEventArgs e) => UpdateZoom();
 
-    private void UpdatePreview()
+    private void UpdatePreview(bool keepView = false, bool keepDraft = false)
     {
         if (Status.Text == Ui.PinLimitReachedCloseAnExisting) Status.Text = "";
         int n = List.SelectedItems.Count;
@@ -135,22 +135,22 @@ internal partial class RecentWindow : Window
         if (n > 0) Count.Text += Ui.Chinese ? $" · 已选 {n} 张" : $" · {n} selected";
         PreviewInfo.Visibility = Viewport.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
         Actual.IsEnabled = entry != null;
-        UpdateZoom();
+        if (!keepView) UpdateZoom();
         EmptyState.Visibility = n == 0 ? Visibility.Visible : Visibility.Collapsed;
         ResetEmpty.Visibility = matches == 0 && total > 0 ? Visibility.Visible : Visibility.Collapsed;
         Empty.Text = n > 0 ? "" : !recent.Enabled ? Ui.HistoryIsOff :
             total == 0 ? Ui.NoRecentOutputsYet :
             matches == 0 ? (Ui.Chinese ? $"没有匹配的图片。列表中仍有 {total} 张。" : $"No matches. {total} still in history.") :
             (Ui.Chinese ? "请从列表中选择图片。" : "Select an image from the list.");
-        UpdateCommands(n, entry);
+        UpdateCommands(n, entry, keepDraft);
     }
 
-    private void UpdateCommands(int n, RecentImage? entry)
+    private void UpdateCommands(int n, RecentImage? entry, bool keepDraft)
     {
         Organize.Visibility = UseSelection.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
         Naming.Visibility = Copy.Visibility = Edit.Visibility = Save.Visibility = Ocr.Visibility =
             n == 1 ? Visibility.Visible : Visibility.Collapsed;
-        EntryName.Text = n == 1 ? entry?.Name ?? "" : "";
+        if (!keepDraft) EntryName.Text = n == 1 ? entry?.Name ?? "" : "";
         EntryName.IsEnabled = Rename.IsEnabled = Copy.IsEnabled = Edit.IsEnabled = Save.IsEnabled = Ocr.IsEnabled = n == 1;
         Star.IsEnabled = Remove.IsEnabled = Pin.IsEnabled = n > 0;
         if (n == 0) return;
@@ -280,7 +280,37 @@ internal partial class RecentWindow : Window
         var selected = List.SelectedItems.Cast<RecentImage>().ToArray();
         if (selected.Length == 0) return;
         recent.SetStarred(selected, selected.Any(item => !item.Starred));
-        Refresh(List.SelectedIndex);
+        RefreshMetadata(keepDraft: true);
+    }
+
+    private void RefreshMetadata(bool keepDraft)
+    {
+        // Names and stars do not affect sort order. A filter can hide the entire
+        // selection, though. Never transfer its commands to a neighbouring image.
+        var visible = VisibleEntries();
+        if (List.ItemsSource is not ObservableCollection<RecentImage> rows ||
+            rows.Count != visible.Length || rows.Where((row, i) => !ReferenceEquals(row.Image, visible[i].Image)).Any())
+        {
+            Refresh(-1);
+            return;
+        }
+
+        // Metadata updates replace immutable records. Reselect the live records
+        // in the original selection order, including the one used for preview.
+        var positions = List.SelectedItems.Cast<RecentImage>().Select(rows.IndexOf).ToArray();
+        List.SelectionChanged -= SelectionChanged;
+        try
+        {
+            List.UnselectAll();
+            foreach (int i in positions)
+            {
+                if (!ReferenceEquals(rows[i], visible[i])) rows[i] = visible[i];
+                List.SelectedItems.Add(rows[i]);
+            }
+        }
+        finally { List.SelectionChanged += SelectionChanged; }
+        UpdateStorage();
+        UpdatePreview(keepView: true, keepDraft: keepDraft);
     }
 
     private void NameKey(object sender, KeyEventArgs e)
@@ -301,7 +331,7 @@ internal partial class RecentWindow : Window
     {
         if (List.SelectedItem is not RecentImage entry || List.SelectedItems.Count != 1) return;
         recent.Rename(entry, EntryName.Text);
-        Refresh(List.SelectedIndex);
+        RefreshMetadata(keepDraft: false);
     }
     private void SelectVisibleClick(object sender, RoutedEventArgs e) => List.SelectAll();
     private void LimitChanged(object sender, SelectionChangedEventArgs e)
