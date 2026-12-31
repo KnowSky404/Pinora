@@ -1,5 +1,11 @@
 # Windows 分线变更记录
 
+## main · 0.9.1-rc.4 · 维护候选，未发布
+
+- [历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md) 修复 Ctrl+Q 或 Shift+Q 误快存历史图片、Ctrl+P 误贴图的问题。Ctrl+T 现在与按钮提示一致。使用旧版时请先按 Esc 离开回放再按其他组合键。
+- 包含 [#327](https://github.com/KnowSky404/Pinora/pull/327)、[#323](https://github.com/KnowSky404/Pinora/pull/323) 和 [#320](https://github.com/KnowSky404/Pinora/pull/320)。上次维护候选 [RC.3](https://github.com/KnowSky404/Pinora/commit/bacf23c46fca86e6ddbe1d2a69971d452b22f4e9) 的合并提交为 `bacf23c46fca86e6ddbe1d2a69971d452b22f4e9`，[CI 52948524696 / 1](https://github.com/KnowSky404/Pinora/actions/runs/52948524696) 清单 SHA-256 为 `8a77b88b3db70bc6912858e78ccd41b4b8d05d59b208b2bceaa27bb1452edc30`。
+- 本次仅修改历史图片回放的按键处理。安装身份、运行时、存储和设置保持不变。请重新验收本次提交的完整包。
+
 ## main · 0.9.1-rc.3 · 维护候选，未发布
 
 - [重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md) 修复重做丢弃修改并让复制跳过效果确认的问题。两种快捷键和按钮行为一致。旧版请在重做或输出前明确应用修改。敏感内容使用纯色遮盖并检查输出。
