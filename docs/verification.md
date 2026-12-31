@@ -66,6 +66,10 @@ M1 后新增选区调整、标注、导出、设置与 OCR 的[缺陷及现场�
 
 [加星和改名后的图库选择 R1–R4](../specs/features/windows-recent-metadata-selection.md) 的 Windows 11 真机验收待测。单选大图，按实际像素查看并滚动，在名称框输入并选择部分草稿。两次切换星标，核对名称、选段与滚动位置。改名后仍保留预览。非连续多选加星、取消加星并批量贴图，核对顺序和上限。在「仅星标」中取消星标，或改名让图片离开当前结果，再按 Delete，确认相邻记录不受影响。
 
+## Preview · 历史图片回放按键
+
+[历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md) 的 Windows 11 真机验收待测。开启临时会话，只使用两张不同尺寸的合成图，快存指向空目录。截图时按 Page Up 回放。默认整图和反向拖选后，试 Ctrl+Q、Shift+Q、Ctrl+P、Shift+C、Ctrl+Shift+C 和带修饰键的 Enter、空格。检查仍是同一选区，无新增文件、贴图或复制。按住 Ctrl+Q、Ctrl+P、Ctrl+Enter 或 Ctrl+空格时先松 Ctrl，长按不得产生动作。完全松开后再按一次，应恢复正常。分别按 Ctrl+T、Ctrl+C、Ctrl+S、Ctrl+Shift+S 核对选中范围和单次输出。另验拖选、按钮焦点、长按、输入法组字、有死键布局的重音组合、翻页、Ctrl+A 和 Esc 回到冻结画面。
+
 ## Preview · 截图与标注快捷键
 
 [K1–K4](../specs/features/windows-capture-guide.md) 的 Windows 11 真机、讲述人和新用户试用待验。在 540 × 360 和默认窗口大小下检查中英文、深浅色与高对比度。用键盘展开速查，滚动到最后一行，再收起，确认未丢失设置草稿。分别切换 Enter 和双击选区偏好，核对保存前后提示及真实截图行为。首次使用者应能独立完成一次复制、一次标注和一次重选。

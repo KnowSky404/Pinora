@@ -33,6 +33,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 同步 [RC.4 历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)，复查意外组合、长按、聚焦按钮和历史局部输出。
+
 - Alpha.10 [加星和改名后的图库选择 R1–R4](../specs/features/windows-recent-metadata-selection.md) 支持一边整理图片一边加星、改名或继续多选，避免误操作其他图片。
 
 - Alpha.10 [标注时的全局快捷键冲突 A1–A5](../specs/features/windows-editor-shortcut-conflicts.md) 标注按钮、菜单、选择提示和取消另存的状态栏按同一规则显示可用按键。
