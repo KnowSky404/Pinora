@@ -313,7 +313,7 @@ internal sealed partial class OverlayWindow : Window
         var modifiers = Keyboard.Modifiers;
         bool repeat = commandKeys.IsRepeat(e);
         if ((repeat || modifiers != ModifierKeys.None) && key is Key.Enter or Key.Space ||
-            e.IsRepeat && (key == Key.G || EditingSize && key == Key.Escape))
+            repeat && (key == Key.G || EditingSize && key == Key.Escape))
         {
             e.Handled = true;
             return;
@@ -370,7 +370,7 @@ internal sealed partial class OverlayWindow : Window
         if (key == Key.Escape)
         {
             e.Handled = true;
-            CaptureEscape(e.IsRepeat);
+            CaptureEscape(repeat);
             return;
         }
 

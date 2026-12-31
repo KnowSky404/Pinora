@@ -34,6 +34,8 @@ public partial class EditorWindow
     {
         toolsToggle.Click += (_, _) => ToggleToolDetails();
         Options.IsVisibleChanged += (_, _) => UpdatePanelState(OptionsButton, Options);
+        TrackComposition(CustomColor);
+        TrackComposition(ExportOptions);
         ExportOptions.IsVisibleChanged += (_, _) => UpdatePanelState(ExportButton, ExportOptions);
         Stroke.ValueChanged += (_, _) => UpdateWidth(Tool, false);
         EditWidth.ValueChanged += (_, _) =>
