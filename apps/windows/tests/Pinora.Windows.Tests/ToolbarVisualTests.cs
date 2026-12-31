@@ -2,9 +2,12 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Xml.Linq;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -237,6 +240,75 @@ public sealed class ToolbarVisualTests
             host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
     }
 
+    private static void ApplyDialogStyles(Window host)
+    {
+        // Each test owns an STA, so do not create a process-wide Application. Use only
+        // styles embedded from the app at build time, with the test window's own palette.
+        using var stream = typeof(ToolbarVisualTests).Assembly.GetManifestResourceStream("Pinora.App.xaml");
+        Assert.NotNull(stream);
+        var app = XElement.Load(stream);
+        XNamespace ns = app.Name.Namespace;
+        var styles = new XElement(ns + "ResourceDictionary", app.Attributes().Where(a => a.IsNamespaceDeclaration),
+            app.Element(ns + "Application.Resources")!.Elements(ns + "Style"));
+        using var reader = styles.CreateReader();
+        host.Resources.MergedDictionaries.Add(
+            Assert.IsType<ResourceDictionary>(System.Windows.Markup.XamlReader.Load(reader)));
+    }
+
+    [Theory]
+    [InlineData("zh-CN", 0)]
+    [InlineData("en-US", 0)]
+    [InlineData("zh-CN", 5)]
+    [InlineData("en-US", 5)]
+    public Task StartCaptureAndItsDisclosureFitBeforeScrolling(string language, int delay) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var window = new PreferencesWindow(new(DelaySeconds: delay), _ => Assert.Fail(), _ => LoginStartupState.Off,
+            startCapture: () => Assert.Fail(), remoteSlots: new RemoteSettingsDraftTests.MemorySlots())
+        {
+            Width = 540, Height = 360, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14
+        };
+        try
+        {
+            ApplyTheme(window, delay > 0);
+            ApplyDialogStyles(window);
+            window.SetResourceReference(Control.ForegroundProperty, "Ink");
+            window.Show();
+            window.UpdateLayout();
+            var page = window.PageScroll;
+            Assert.Equal(0, page.VerticalOffset);
+            Assert.Equal(0, page.ScrollableWidth);
+            Assert.Contains(Pinora.App.Ui.CaptureRegion, window.CaptureScope.Text);
+            if (delay > 0)
+                SaveSample((DockPanel)window.Content, $"capture-delay-{language}-540", true, 1.25);
+            foreach (var element in new FrameworkElement[] { window.CaptureNow, window.CaptureScope })
+            {
+                Assert.True(element.IsVisible && element.ActualWidth > 0 && element.ActualHeight > 0);
+                var start = element.TranslatePoint(default, page);
+                Assert.InRange(start.X, -1, page.ViewportWidth - element.ActualWidth + 1);
+                Assert.InRange(start.Y, -1, page.ViewportHeight - element.ActualHeight + 1);
+            }
+            var button = window.CaptureNow;
+            var ring = Assert.IsType<Border>(button.Template.FindName("FocusRing", button));
+            Assert.True(button.Focus());
+            Assert.True(ring.IsVisible);
+            Control[] sequence = [button, window.Shortcut, window.Record, window.PinKey, window.RecordPin];
+            for (var i = 1; i < sequence.Length; i++)
+            {
+                Assert.True(sequence[i - 1].MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+                Assert.Same(sequence[i], Keyboard.FocusedElement);
+                Assert.False(ring.IsVisible);
+            }
+            foreach (var key in Appearance.Palette(false).Keys)
+                window.Resources[key] = Appearance.ContrastBrush(key);
+            window.UpdateLayout();
+            Assert.Same(SystemColors.WindowTextBrush, window.CaptureScope.Foreground);
+            Assert.Same(SystemColors.HighlightBrush, button.Background);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData("zh-CN", 780, 610, false)]
     [InlineData("en-US", 780, 610, true)]
@@ -249,7 +321,7 @@ public sealed class ToolbarVisualTests
         bool preview = ShellIdentity.Preview;
         bool zh = language == "zh-CN";
         int requests = 0;
-        var window = new PreferencesWindow(new(), _ => Assert.Fail(), startCapture: () => Assert.Fail(),
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), _ => LoginStartupState.Off, startCapture: () => Assert.Fail(),
             checkRelease: (_, _, _, _) =>
             {
                 requests++;
@@ -263,6 +335,7 @@ public sealed class ToolbarVisualTests
         try
         {
             ApplyTheme(window, dark);
+            ApplyDialogStyles(window);
             window.SetResourceReference(Control.ForegroundProperty, "Ink");
             window.Show();
             window.UpdateLayout();
@@ -291,6 +364,21 @@ public sealed class ToolbarVisualTests
             var shortcutTitle = Assert.Single(Labels(window.PageScroll), item => item.IsVisible && item.Text == Pinora.App.Ui.GlobalShortcut);
             Assert.Same(window.Resources["Ink"], shortcutTitle.Foreground);
             SaveSample(content, $"settings-{language}-{width}", dark, 1.25);
+            Assert.Equal(zh ? "开始截图" : "Start capture",
+                UIElementAutomationPeer.CreatePeerForElement(window.CaptureNow).GetName());
+            Assert.Equal(window.CaptureScope.Text, AutomationProperties.GetHelpText(window.CaptureNow));
+            Assert.Equal(0, window.PageScroll.HorizontalOffset);
+            Assert.Equal(0, window.PageScroll.VerticalOffset);
+            Assert.True(window.CaptureScope.TranslatePoint(new(0, window.CaptureScope.ActualHeight),
+                window.PageScroll).Y <= window.PageScroll.ViewportHeight + 1);
+            foreach (var button in new[] { window.CaptureNow, window.SaveButton })
+            {
+                var face = Assert.IsType<Border>(button.Template.FindName("Face", button));
+                Assert.IsType<Border>(button.Template.FindName("FocusRing", button));
+                Assert.Same(window.Resources["Accent"], button.Background);
+                Assert.Same(window.Resources[button.IsMouseOver ? "Emphasis" : "OnAccent"], button.Foreground);
+                Assert.Same(window.Resources[button.IsMouseOver ? "Hover" : "Accent"], face.Background);
+            }
             window.ShowAbout();
             StaThread.Until(() => window.CheckUpdate.IsEnabled);
             window.ChannelChoice.SelectedValue = UpdateChannel.Stable;

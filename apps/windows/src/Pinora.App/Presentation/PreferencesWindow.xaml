@@ -146,29 +146,51 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
+                            <Button x:Name="CaptureNow" Style="{DynamicResource Primary}" AutomationProperties.AutomationId="SettingsStartCapture"
+                                    HorizontalAlignment="Left" Margin="0,6,0,0" Padding="14,7" FontWeight="SemiBold">
+                                <Button.ContentTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="M 1,6 V 1 H 6 M 10,1 H 15 V 6 M 15,10 V 15 H 10 M 6,15 H 1 V 10 M 6,8 H 10 M 8,6 V 10"
+                                                  Width="16" Height="16" Margin="0,0,8,0" StrokeThickness="1.5"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  VerticalAlignment="Center" StrokeLineJoin="Round"/>
+                                            <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </Button.ContentTemplate>
+                            </Button>
+                            <TextBlock x:Name="CaptureScope" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Ink}"/>
+                            <TextBlock x:Name="CaptureSteps" TextWrapping="Wrap" Margin="0,6,0,0"
+                                       FontWeight="SemiBold" Foreground="{DynamicResource Emphasis}"/>
+                            <Border Background="{DynamicResource Outline}" Height="1" Margin="0,14,0,2"/>
                             <Label Target="{Binding ElementName=Shortcut}" Content="{x:Static ui:Ui.GlobalShortcut}"/>
-                            <DockPanel>
-                                <Button DockPanel.Dock="Right" x:Name="Record" Content="{x:Static ui:Ui.RecordDialog}" Click="StartRecording"
-                                        PreviewKeyDown="RecordKey" LostKeyboardFocus="StopRecording" Padding="10,5" Margin="6,0,0,0"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
                                 <ComboBox x:Name="Shortcut" Padding="6"/>
-                            </DockPanel>
-                            <Label Target="{Binding ElementName=PinKey}" Content="{x:Static ui:Ui.PinClipboardShortcut}"/>
-                            <DockPanel>
-                                <Button DockPanel.Dock="Right" x:Name="RecordPin" Content="{x:Static ui:Ui.RecordDialog}" Click="StartRecording"
+                                <Button Grid.Column="1" x:Name="Record" Content="{x:Static ui:Ui.RecordDialog}" Click="StartRecording"
                                         PreviewKeyDown="RecordKey" LostKeyboardFocus="StopRecording" Padding="10,5" Margin="6,0,0,0"/>
+                            </Grid>
+                            <Label Target="{Binding ElementName=PinKey}" Content="{x:Static ui:Ui.PinClipboardShortcut}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
                                 <ComboBox x:Name="PinKey" Padding="6"/>
-                            </DockPanel>
+                                <Button Grid.Column="1" x:Name="RecordPin" Content="{x:Static ui:Ui.RecordDialog}" Click="StartRecording"
+                                        PreviewKeyDown="RecordKey" LostKeyboardFocus="StopRecording" Padding="10,5" Margin="6,0,0,0"/>
+                            </Grid>
                             <TextBlock x:Name="Conflict" Text="{x:Static ui:Ui.UseDifferentShortcutsForCaptureAnd}"
                                        TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,8,0,0" Visibility="Collapsed"
                                        AutomationProperties.LiveSetting="Polite"/>
                             <WrapPanel Margin="0,14,0,0">
-                                <Button x:Name="CaptureNow" Style="{DynamicResource Primary}" AutomationProperties.AutomationId="SettingsStartCapture"/>
                                 <Button x:Name="Swap" Content="{x:Static ui:Ui.SwapShortcuts}" Click="SwapKeys"/>
                                 <Button x:Name="Defaults" Content="{x:Static ui:Ui.DefaultShortcuts}" Click="ResetKeys"/>
                             </WrapPanel>
-                            <TextBlock x:Name="CaptureSteps" TextWrapping="Wrap" Margin="0,10,0,0"
-                                       FontWeight="SemiBold" Foreground="{DynamicResource Emphasis}"/>
-                            <TextBlock x:Name="CaptureScope" TextWrapping="Wrap" Margin="0,5,0,0" Foreground="{DynamicResource Ink}"/>
                             <TextBlock Text="{x:Static ui:Ui.ShortcutHint}" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource Muted}"/>
                             <Expander x:Name="CaptureGuide" Margin="0,14,0,0" Foreground="{DynamicResource Ink}"
                                       AutomationProperties.AutomationId="SettingsCaptureGuide"

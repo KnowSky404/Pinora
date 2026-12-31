@@ -2,6 +2,8 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.10 [首次截图与入镜范围 S1–S4](../specs/features/windows-first-capture.md) 让用户在首次点击前看清设置是否入镜、延时和取消方法。
+
 - Alpha.10 [设置中的版本标识 D1–D4](../specs/features/windows-settings-edition.md) 从设置页识别当前安装的版本，区分本机应用与检查更新的范围。
 
 - Alpha.10 [快捷键注册失败时的定位 H1–H4](../specs/features/windows-shortcut-registration.md) 保存时把焦点返回实际未注册的动作，保留草稿和原绑定。

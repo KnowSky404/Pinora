@@ -213,6 +213,8 @@ SelectionSession 在冻结帧上裁剪选区，复用 EditorWindow 的命令、�
 
 命令的当前宿主为按钮提供 UI Automation AcceleratorKey。构造菜单时同步到 MenuItem 的 InputGestureText 和自动化属性。菜单标题只写操作名称，不把按键写入布局或快捷键注册。能否执行与操作栏原有命令、当前焦点和阶段一致。
 
+设置页中的截图入口与快捷键配置分开排列。范围说明和按钮帮助共用已保存的延时。视觉测试把构建时嵌入的 App.xaml 样式放入独立测试窗口，按滚动视口核对范围，不创建全局应用或启动截图。
+
 PreferencesWindow 将常规设置保留在草稿，登录启动与服务管理分开确认。操作栏预览没有真实命令委托。OverlayWindow 选中绘图命令时按 MarkTool 经 SelectionSession 进入已有的 BeginAnnotation，选区与背景裁剪路径不变。EditorWindow 共享同一组工具按钮，菜单及直接按钮按 ID 调用同一命令。菜单名称不决定动作，移到保存菜单的椭圆不会执行保存。隐藏的绘图工具留在同一个 WPF 单选组内，以便快捷键切换。ToolbarStrip 只处理视觉分组和点击区域，选中对象驱动 SelectionHint 和 SelectionBar 互斥显示，跨窗口挂载不再依赖原窗口的控件名称绑定。
 
 画布和工具栏分属两个 WPF 窗口时，Tab 仅从本编辑器的聚焦画布进入工具区，首末项由 WPF 的焦点顺序决定。编辑器保留来源画布，E 返回原屏。
