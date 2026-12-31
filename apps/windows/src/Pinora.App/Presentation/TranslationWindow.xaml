@@ -51,7 +51,7 @@
             </DockPanel>
             <TextBox Grid.Row="1" x:Name="Input" IsInactiveSelectionHighlightEnabled="True" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="262144"
                      Padding="8" VerticalScrollBarVisibility="Auto"/>
-            <Label Grid.Row="2" Content="{x:Static ui:Ui.Translation}" Target="{Binding ElementName=Result}"/>
+            <Label Grid.Row="2" x:Name="ResultLabel" Content="{x:Static ui:Ui.Translation}" Target="{Binding ElementName=Result}"/>
             <TextBox Grid.Row="3" x:Name="Result" IsInactiveSelectionHighlightEnabled="True" IsReadOnly="True" TextWrapping="Wrap"
                      Padding="8" VerticalScrollBarVisibility="Auto"/>
         </Grid>
