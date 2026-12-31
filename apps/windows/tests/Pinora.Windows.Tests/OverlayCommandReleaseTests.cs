@@ -261,8 +261,10 @@ public sealed class OverlayCommandReleaseTests
             Assert.Null(session.HistoryImage);
         }, replay: true);
 
-    [Fact]
-    public Task ClosingExactFieldsWithQHeldCannotQuickSaveTheSelection() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ClosingExactFieldsWithQHeldCannotQuickSaveTheSelection(bool preset) =>
         Check((_, windows, actions, result) =>
         {
             var overlay = windows[0];
@@ -270,8 +272,20 @@ public sealed class OverlayCommandReleaseTests
             Assert.True(overlay.EditingSize);
             var field = Assert.IsType<TextBox>(Keyboard.FocusedElement);
             Up(field, Key.G);
-            HoldQAfterControl(field);
-            Down(field, Key.Escape, ModifierKeys.None, Key.Q);
+            if (preset)
+            {
+                var pair = Assert.IsType<StackPanel>(field.Parent);
+                var form = Assert.IsType<RegionFields>(Assert.IsType<WrapPanel>(pair.Parent).Parent);
+                var names = form.Children.OfType<WrapPanel>()
+                    .SelectMany(row => row.Children.OfType<ComboBox>()).Single();
+                names.Focus();
+                Assert.True(names.IsKeyboardFocusWithin);
+                Assert.False(names.IsDropDownOpen);
+                Assert.True(form.PresetOwns(Key.Q));
+            }
+            var target = Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
+            HoldQAfterControl(target);
+            Down(target, Key.Escape, ModifierKeys.None, Key.Q);
             Assert.False(overlay.EditingSize);
             var copy = Copy(overlay);
             Up(copy, Key.Escape, ModifierKeys.None, Key.Q);
