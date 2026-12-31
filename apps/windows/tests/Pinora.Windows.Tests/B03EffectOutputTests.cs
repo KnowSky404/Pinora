@@ -139,10 +139,18 @@ public sealed class B03EffectOutputTests
             editor.UpdateLayout();
             Control input = ellipse ? editor.EditEllipse : editor.EditEffectSize;
             Assert.True(input.Focus());
-            if (ellipse) editor.EditEllipse.IsChecked = true;
-            else editor.EditEffectSize.Value = size;
+            void Edit(bool changed)
+            {
+                if (ellipse) editor.EditEllipse.IsChecked = changed;
+                else editor.EditEffectSize.Value = changed ? size : 2;
+                Assert.Equal(hasRedo && !changed, editor.Redo.IsEnabled);
+            }
+            Edit(true);
+            Edit(false);
+            Edit(true);
 
             Assert.True(Redo(input, key));
+            Click(editor.Redo);
             Assert.Empty(outputs);
             bool stillFocused = input.IsKeyboardFocused;
             bool asked = Respond(editor, editor.CopyCommand, false);
@@ -161,6 +169,38 @@ public sealed class B03EffectOutputTests
             Until(() => editor.IsEnabled && outputs.Count != 0);
             Assert.Equal(Pixels(applied.Result), Assert.Single(outputs));
             Assert.False(layer.CanRedo);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData(Key.Y)]
+    [InlineData(Key.Z)]
+    public Task UnavailableRedoKeepsCleanSelectionAndUndoDiscardsOnlyTheDraft(Key key) => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(Image(), (_, _, _) => throw new InvalidOperationException());
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            var rect = layer.Create(MarkTool.Rectangle, [new(2, 2), new(38, 38)], Brushes.Black, 2, "");
+            layer.Add(rect.Tool, rect);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(new(20, 2));
+            editor.UpdateLayout();
+            Assert.True(editor.EditWidth.Focus());
+            Assert.False(editor.Redo.IsEnabled);
+            Assert.True(Redo(editor.EditWidth, key));
+            Assert.Same(editor.EditWidth, Keyboard.FocusedElement);
+            Assert.True(editor.SelectionBar.IsVisible);
+            editor.EditWidth.Value = 8;
+            Click(editor.Undo);
+            Assert.Same(rect, layer.Hit(new(20, 2)));
+            Assert.False(editor.SelectionBar.IsVisible);
+            Click(editor.Undo);
+            Assert.True(editor.Redo.IsEnabled);
+            Assert.Null(layer.Hit(new(20, 2)));
         }
         finally { editor.Close(); }
     });
@@ -188,11 +228,12 @@ public sealed class B03EffectOutputTests
             Assert.True(editor.EditText.Focus());
             editor.EditText.Text = "after";
             Assert.False(Redo(editor.EditText, key));
-            if (invalid) editor.EditColor.Text = "#XYZ";
-            Assert.True(editor.EditWidth.Focus());
-            Assert.True(Redo(editor.EditWidth, key));
+            if (invalid) editor.EditColor.Text = "#XYZXYZ";
+            Assert.True(editor.EditFontPixels.Focus());
+            Assert.False(editor.EditFontPixels.IsDropDownOpen);
+            Assert.True(Redo(editor.EditFontPixels, key));
             Assert.Equal("after", editor.EditText.Text);
-            Assert.Same(editor.EditWidth, Keyboard.FocusedElement);
+            Assert.Same(editor.EditFontPixels, Keyboard.FocusedElement);
             Assert.Equal(!invalid, editor.ApplyEdit.IsEnabled);
             Assert.False(editor.Redo.IsEnabled);
             Assert.True(layer.CanRedo);
