@@ -16,67 +16,72 @@
                 </Style>
             </TextBlock.Style>
         </TextBlock>
-        <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
-            <StackPanel Margin="0,0,0,10">
-                <WrapPanel VerticalAlignment="Center" Margin="0,0,0,6">
-                    <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBox x:Name="Query" Width="184" MaxLength="100" Padding="6" VerticalAlignment="Center"
-                             AutomationProperties.Name="{x:Static ui:Ui.GallerySearch}" AutomationProperties.AcceleratorKey="Ctrl+F"
-                             ToolTip="{x:Static ui:Ui.GallerySearch}" IsUndoEnabled="False"/>
-                    <ComboBox x:Name="Shape" MinWidth="108" VerticalAlignment="Center" Margin="8,0,0,0"
-                              AutomationProperties.Name="{x:Static ui:Ui.GalleryShape}"/>
-                    <ComboBox x:Name="Sort" MinWidth="112" VerticalAlignment="Center" Margin="8,0"
-                              AutomationProperties.Name="{x:Static ui:Ui.GallerySort}"/>
-                    <CheckBox x:Name="StarredOnly" VerticalAlignment="Center" Margin="0,0,8,0" Content="{x:Static ui:Ui.StarredOnly}" Click="FilterStars"/>
-                    <Button x:Name="Reset" Click="ResetClick"/>
-                    <Button Content="{x:Static ui:Ui.SelectVisible}" x:Name="SelectVisible" Click="SelectVisibleClick"/>
-                </WrapPanel>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <WrapPanel VerticalAlignment="Center">
-                        <CheckBox x:Name="Keep" Content="{x:Static ui:Ui.RememberOutputsUntilExit}" VerticalAlignment="Center"
-                                  ToolTip="{Binding ElementName=StorageNotice, Path=Text}" ToolTipService.ShowOnDisabled="True"
-                                  AutomationProperties.HelpText="{Binding ElementName=StorageNotice, Path=Text}"
-                                  Margin="0,0,12,0" Click="Configure"/>
-                        <StackPanel Orientation="Horizontal">
-                            <Label Target="{Binding ElementName=Limit}" Content="{x:Static ui:Ui.MaximumImages}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <ComboBox x:Name="Limit" Width="72" Padding="6,4" SelectionChanged="LimitChanged"
-                                      ToolTip="{Binding ElementName=StorageNotice, Path=Text}" ToolTipService.ShowOnDisabled="True"
-                                      AutomationProperties.HelpText="{Binding ElementName=StorageNotice, Path=Text}"/>
-                        </StackPanel>
-                        <TextBlock x:Name="Usage" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        <DockPanel x:Name="HeaderArea" DockPanel.Dock="Top">
+            <TextBlock x:Name="CacheAlert" DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="Collapsed"
+                       Text="{Binding ElementName=StorageNotice, Path=Text}" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Warning}" AutomationProperties.LiveSetting="Polite"/>
+            <ScrollViewer x:Name="HeaderScroll" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel Margin="0,0,0,10">
+                    <WrapPanel VerticalAlignment="Center" Margin="0,0,0,6">
+                        <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox x:Name="Query" Width="184" MaxLength="100" Padding="6" VerticalAlignment="Center"
+                                 AutomationProperties.Name="{x:Static ui:Ui.GallerySearch}" AutomationProperties.AcceleratorKey="Ctrl+F"
+                                 ToolTip="{x:Static ui:Ui.GallerySearch}" IsUndoEnabled="False"/>
+                        <ComboBox x:Name="Shape" MinWidth="108" VerticalAlignment="Center" Margin="8,0,0,0"
+                                  AutomationProperties.Name="{x:Static ui:Ui.GalleryShape}"/>
+                        <ComboBox x:Name="Sort" MinWidth="112" VerticalAlignment="Center" Margin="8,0"
+                                  AutomationProperties.Name="{x:Static ui:Ui.GallerySort}"/>
+                        <CheckBox x:Name="StarredOnly" VerticalAlignment="Center" Margin="0,0,8,0" Content="{x:Static ui:Ui.StarredOnly}" Click="FilterStars"/>
+                        <Button x:Name="Reset" Click="ResetClick"/>
+                        <Button Content="{x:Static ui:Ui.SelectVisible}" x:Name="SelectVisible" Click="SelectVisibleClick"/>
                     </WrapPanel>
-                    <Button Grid.Column="1" x:Name="Clear" Click="ClearClick" Margin="16,3,3,3" VerticalAlignment="Center"
-                            Foreground="{DynamicResource Warning}"/>
-                </Grid>
-                <TextBlock x:Name="StorageNotice" Margin="0,4,0,6" TextWrapping="Wrap" Text="{x:Static ui:Ui.KeepsTheImageSentToCopy}"/>
-                <Expander Header="{x:Static ui:Ui.HistoryStorage}" Margin="0,0,0,6">
-                    <StackPanel>
-                        <StackPanel x:Name="StorageOptions" Margin="0,0,0,8">
-                            <WrapPanel>
-                                <Button x:Name="ToggleAuto" Click="AutoClick"/>
-                                <Button x:Name="MoveAuto" Click="MoveAutoClick"/>
-                                <Button x:Name="DefaultAuto" Click="DefaultAutoClick"/>
-                            </WrapPanel>
-                            <TextBlock x:Name="StorageState" TextWrapping="Wrap" Margin="0,4"/>
-                        </StackPanel>
-                        <WrapPanel>
-                            <Button Content="{x:Static ui:Ui.SaveEncryptedSnapshotDialog}" Click="SnapshotClick" x:Name="Snapshot"/>
-                            <Button Content="{x:Static ui:Ui.RestoreSnapshotDialog}" Click="RestoreClick" x:Name="Restore"/>
-                            <Button Content="{x:Static ui:Ui.ImportLegacyDialog}" Click="ImportClick" x:Name="Import"/>
-                            <Button Content="{x:Static ui:Ui.DeleteSnapshotDialog}" Click="DeleteClick"
-                                    Margin="16,3,3,3" Foreground="{DynamicResource Warning}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <WrapPanel VerticalAlignment="Center">
+                            <CheckBox x:Name="Keep" Content="{x:Static ui:Ui.RememberOutputsUntilExit}" VerticalAlignment="Center"
+                                      ToolTip="{Binding ElementName=StorageNotice, Path=Text}" ToolTipService.ShowOnDisabled="True"
+                                      AutomationProperties.HelpText="{Binding ElementName=StorageNotice, Path=Text}"
+                                      Margin="0,0,12,0" Click="Configure"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Label Target="{Binding ElementName=Limit}" Content="{x:Static ui:Ui.MaximumImages}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="Limit" Width="72" Padding="6,4" SelectionChanged="LimitChanged"
+                                          ToolTip="{Binding ElementName=StorageNotice, Path=Text}" ToolTipService.ShowOnDisabled="True"
+                                          AutomationProperties.HelpText="{Binding ElementName=StorageNotice, Path=Text}"/>
+                            </StackPanel>
+                            <TextBlock x:Name="Usage" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </WrapPanel>
-                        <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.TheSnapshotIsSeparateChangesHere}"/>
-                        <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WholeHistorySnapshot}"/>
-                    </StackPanel>
-                </Expander>
-            </StackPanel>
-        </ScrollViewer>
+                        <Button Grid.Column="1" x:Name="Clear" Click="ClearClick" Margin="16,3,3,3" VerticalAlignment="Center"
+                                Foreground="{DynamicResource Warning}"/>
+                    </Grid>
+                    <TextBlock x:Name="StorageNotice" Margin="0,4,0,6" TextWrapping="Wrap" Text="{x:Static ui:Ui.KeepsTheImageSentToCopy}"/>
+                    <Expander Header="{x:Static ui:Ui.HistoryStorage}" Margin="0,0,0,6">
+                        <StackPanel>
+                            <StackPanel x:Name="StorageOptions" Margin="0,0,0,8">
+                                <WrapPanel>
+                                    <Button x:Name="ToggleAuto" Click="AutoClick"/>
+                                    <Button x:Name="MoveAuto" Click="MoveAutoClick"/>
+                                    <Button x:Name="DefaultAuto" Click="DefaultAutoClick"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="StorageState" TextWrapping="Wrap" Margin="0,4"/>
+                            </StackPanel>
+                            <WrapPanel>
+                                <Button Content="{x:Static ui:Ui.SaveEncryptedSnapshotDialog}" Click="SnapshotClick" x:Name="Snapshot"/>
+                                <Button Content="{x:Static ui:Ui.RestoreSnapshotDialog}" Click="RestoreClick" x:Name="Restore"/>
+                                <Button Content="{x:Static ui:Ui.ImportLegacyDialog}" Click="ImportClick" x:Name="Import"/>
+                                <Button Content="{x:Static ui:Ui.DeleteSnapshotDialog}" Click="DeleteClick"
+                                        Margin="16,3,3,3" Foreground="{DynamicResource Warning}"/>
+                            </WrapPanel>
+                            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.TheSnapshotIsSeparateChangesHere}"/>
+                            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WholeHistorySnapshot}"/>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>

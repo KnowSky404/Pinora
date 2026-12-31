@@ -39,7 +39,7 @@ internal partial class RecentWindow : Window
         InitializeComponent();
         DialogLayout.Track(this);
         // Leave room for the organization row and a wrapped command bar on short displays.
-        Panel.SizeChanged += (_, _) => HeaderScroll.MaxHeight = Panel.ActualHeight * .4;
+        Panel.SizeChanged += (_, _) => HeaderArea.MaxHeight = Panel.ActualHeight * .4;
         Shape.ItemsSource = Ui.Chinese ? new[] { "全部方向", "横图", "竖图", "方图" } :
             new[] { "All shapes", "Landscape", "Portrait", "Square" };
         Sort.ItemsSource = Ui.Chinese ? new[] { "最新优先", "最早优先", "像素从多到少", "像素从少到多" } :
@@ -147,6 +147,11 @@ internal partial class RecentWindow : Window
     private void UpdateEmptyState()
     {
         bool selected = List.SelectedItems.Count > 0;
+        // Without a preview the empty message already explains how to recover.
+        // Keep one warning in view even when the storage controls scroll away.
+        bool warning = automatic is { Failed: true } or { PendingSave: true };
+        CacheAlert.Visibility = selected && warning ? Visibility.Visible : Visibility.Collapsed;
+        StorageNotice.Visibility = warning ? Visibility.Collapsed : Visibility.Visible;
         int total = recent.Entries.Count;
         bool filtered = total > 0 && List.Items.Count == 0;
         EmptyState.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
@@ -210,11 +215,16 @@ internal partial class RecentWindow : Window
         DefaultAuto.Content = Ui.Chinese ? "迁回默认目录…" : "Move to default…";
         MoveAuto.IsEnabled = on;
         DefaultAuto.IsEnabled = on && !string.Equals(automatic.Folder, AutoHistory.DefaultFolder, StringComparison.OrdinalIgnoreCase);
-        StorageState.Text = automatic.Failed ? Ui.AutoHistoryFailure : on
+        StorageState.Text = automatic.Failed
+            ? (Ui.Chinese ? "忘记失效目录时会保留磁盘上的文件。" : "Forgetting this folder leaves existing files on disk.")
+            : automatic.PendingSave ? (Ui.Chinese ? "暂存目录 " : "Cache folder ") + automatic.Folder
+            : on
             ? (Ui.Chinese ? "自动加密暂存已开启，重启后自动恢复。目录 " : "Encrypted cache on. Restores on restart. Folder ") + automatic.Folder
             : (Ui.Chinese ? "默认关闭。勾选记住输出图片后可启用跨会话暂存。" : "Off by default. Enable session history first.");
-        StorageNotice.Text = automatic.Failed ? Ui.AutoHistoryFailure : automatic.PendingSave ? Ui.CacheUnsaved : on ? (Ui.Chinese ? "移除、清空或降低上限也会更新磁盘暂存。手动快照独立保留。" :
-            "Removing images, clearing or lowering the limit also updates the cache. Manual snapshots stay separate.") : Ui.KeepsTheImageSentToCopy;
+        StorageNotice.Text = automatic.Failed ? Ui.AutoHistoryFailure : automatic.PendingSave ? Ui.CacheUnsaved : on
+            ? (Ui.Chinese ? "移除、清空或降低上限后，会在本次操作结束时尝试更新暂存。手动快照独立保留。" :
+                "If you remove images, clear the list or lower the limit, Pinora tries to update the cache when the operation ends. Manual snapshots stay separate.")
+            : Ui.KeepsTheImageSentToCopy;
         Keep.Content = on ? (Ui.Chinese ? "自动暂存已开启" : "Automatic history on") : Ui.RememberOutputsUntilExit;
     }
 
@@ -236,8 +246,8 @@ internal partial class RecentWindow : Window
             ? (automatic.Failed ? (Ui.Chinese ? "忘记失效的暂存位置？磁盘文件将保留。" : "Forget the unavailable location? Files will remain.")
                 : (Ui.Chinese ? "关闭自动暂存并删除加密暂存文件？保留本次列表和手动快照。" :
                     "Disable automatic history and delete its cache? The session list and manual snapshot will remain."))
-            : (Ui.Chinese ? "将完整列表（含名称和星标）及后续输出加密暂存到以下目录，并在下次截图或打开历史时恢复？清空和移除也会同步。迁移成功后将删除旧暂存。同步目录可能上传文件。" :
-                "Cache the entire list (including names and stars) and future outputs here, encrypted, and restore on next capture or history access? Removals sync too. A successful move deletes the previous cache. Synced folders may upload files.") + "\n\n" + folder;
+            : (Ui.Chinese ? "将完整列表（含名称和星标）及后续输出加密暂存到以下目录，并在下次截图或打开历史时恢复？清空和移除后也会尝试同步。迁移成功后将尝试删除旧暂存。同步目录可能上传文件。" :
+                "Cache the entire list (including names and stars) and future outputs here, encrypted, and restore on next capture or history access? Pinora tries to sync removals. After moving, it tries to delete the old cache. Synced folders may upload files.") + "\n\n" + folder;
         if (!Confirm(prompt)) return;
         changingStorage = true;
         Panel.IsEnabled = false;
@@ -424,8 +434,12 @@ internal partial class RecentWindow : Window
 
     private bool ConfirmRemoval(string prompt)
     {
-        if (automatic?.Enabled == true)
-            prompt += Ui.Chinese ? "\n自动暂存也会同步更新。" : "\nThe automatic cache will also be updated.";
+        if (automatic?.Failed == true)
+            prompt += "\n" + Ui.AutoHistoryFailure + (Ui.Chinese ? "之前的图片可能仍在磁盘上。" : " Earlier images may still be on disk.");
+        else if (automatic?.PendingSave == true)
+            prompt += "\n" + Ui.CacheUnsaved;
+        else if (automatic?.Enabled == true)
+            prompt += Ui.Chinese ? "\n本次操作结束时会尝试更新自动暂存。" : "\nPinora will try to update the automatic cache when the operation ends.";
         return Confirm(prompt + (Ui.Chinese
             ? "\n已保存的文件、手动快照、贴图和剪贴板不受影响。"
             : "\nSaved files, manual snapshots, pins and the clipboard are unaffected."));
