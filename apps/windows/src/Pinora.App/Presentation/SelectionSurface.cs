@@ -15,8 +15,14 @@ internal sealed class SelectionSurface : FrameworkElement
     private readonly PixelRect display;
     private PixelRect selection;
     private bool preview;
-    private FormattedText? cachedLabel;
-    private (int Width, int Height, double Dpi, bool HighContrast) labelKey;
+    private string? guidance;
+    private readonly record struct Label(string Text, FormattedText Glyphs)
+    {
+        internal DipRect Size => new(0, 0, Glyphs.Width + 16, Glyphs.Height + 8);
+    }
+    private Label dimensions;
+    private Label? guided;
+    private (int Width, int Height, double Dpi, bool HighContrast, double Room, string? Guidance) labelKey;
     private DipRect toolbar;
     private static readonly Typeface Face = new("Segoe UI");
 
@@ -47,6 +53,15 @@ internal sealed class SelectionSurface : FrameworkElement
 
         selection = region;
         this.preview = preview;
+        InvalidateVisual();
+    }
+
+    internal bool Previewing => preview && !selection.IsEmpty;
+
+    internal void SetGuidance(string? text)
+    {
+        if (guidance == text) return;
+        guidance = text;
         InvalidateVisual();
     }
 
@@ -92,36 +107,67 @@ internal sealed class SelectionSurface : FrameworkElement
             }
         }
 
-        var rect = LabelBounds(dpi);
+        var (rect, label) = LayoutLabel(dpi);
+        if (rect.IsEmpty) return;
         bool highContrast = SystemParameters.HighContrast;
         var background = highContrast ? SystemColors.WindowBrush : Outline.Brush;
         var border = highContrast ? new Pen(SystemColors.WindowTextBrush, 1) : null;
         drawing.DrawRoundedRectangle(background, border, new Rect(rect.X, rect.Y, rect.Width, rect.Height), 5, 5);
-        drawing.DrawText(cachedLabel!, new Point(rect.X + 8, rect.Y + 4));
+        drawing.DrawText(label.Glyphs, new Point(rect.X + 8, rect.Y + 4));
     }
 
-    private DipRect LabelSize(DpiScale dpi)
+    private DipRect Viewport(DpiScale dpi)
     {
-        var key = (selection.Width, selection.Height, dpi.PixelsPerDip, SystemParameters.HighContrast);
-        if (cachedLabel == null || key != labelKey)
-        {
-            cachedLabel = new FormattedText($"{selection.Width} × {selection.Height} px",
-                System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                Face, 12, SystemParameters.HighContrast ? SystemColors.WindowTextBrush : labelInk, dpi.PixelsPerDip);
-            labelKey = key;
-        }
-        return new DipRect(0, 0, cachedLabel.Width + 16, cachedLabel.Height + 8);
+        double width = display.Width / dpi.DpiScaleX, height = display.Height / dpi.DpiScaleY;
+        return new(0, 0, ActualWidth > 0 ? System.Math.Min(width, ActualWidth) : width,
+            ActualHeight > 0 ? System.Math.Min(height, ActualHeight) : height);
     }
 
-    internal double LabelHeight(DpiScale dpi) => LabelSize(dpi).Height;
+    private void MeasureLabel(DpiScale dpi, double room, string? hint)
+    {
+        bool contrast = SystemParameters.HighContrast;
+        var key = (selection.Width, selection.Height, dpi.PixelsPerDip, contrast, room, hint);
+        if (key == labelKey) return;
 
-    internal DipRect LabelBounds(DpiScale dpi)
+        Label Measure(string text) => new(text, new FormattedText(text,
+            System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            Face, 12, contrast ? SystemColors.WindowTextBrush : labelInk, dpi.PixelsPerDip));
+
+        string size = $"{selection.Width} × {selection.Height} px";
+        dimensions = Measure(size);
+        guided = null;
+        if (dimensions.Size.Width > room && room > 16)
+            dimensions.Glyphs.SetFontSize(12 * (room - 16) / dimensions.Glyphs.Width);
+        else if (hint != null)
+        {
+            var candidate = Measure($"{size}   ·   {hint}");
+            if (candidate.Size.Width <= room) guided = candidate;
+        }
+        labelKey = key;
+    }
+
+    internal double LabelHeight(DpiScale dpi, string? hint = null)
+    {
+        MeasureLabel(dpi, Viewport(dpi).Width, hint);
+        return (guided ?? dimensions).Size.Height;
+    }
+
+    private (DipRect Bounds, Label Label) LayoutLabel(DpiScale dpi)
     {
         DipRect visible = CaptureChromeLayout.Project(display, selection, dpi.DpiScaleX, dpi.DpiScaleY);
         if (visible.IsEmpty) return default;
-        DipRect viewport = new(0, 0, display.Width / dpi.DpiScaleX, display.Height / dpi.DpiScaleY);
-        return CaptureChromeLayout.Label(viewport, visible, LabelSize(dpi), toolbar);
+        var viewport = Viewport(dpi);
+        MeasureLabel(dpi, viewport.Width, guidance);
+        if (guided is { } candidate)
+        {
+            var bounds = CaptureChromeLayout.Label(viewport, visible, candidate.Size, toolbar);
+            if (!bounds.Intersects(toolbar) && bounds.Height >= candidate.Size.Height) return (bounds, candidate);
+        }
+        return (CaptureChromeLayout.Label(viewport, visible, dimensions.Size, toolbar), dimensions);
     }
+
+    internal DipRect LabelBounds(DpiScale dpi) => LayoutLabel(dpi).Bounds;
+    internal string LabelText(DpiScale dpi) => LayoutLabel(dpi).Label.Text ?? "";
 
     internal void ReserveToolbar(DipRect bounds)
     {

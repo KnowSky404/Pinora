@@ -46,7 +46,16 @@ internal sealed partial class SelectionSession : IDisposable
     private readonly CapturePreferences preferences;
     private int revision;
     private bool replay;
-    private bool loading;
+    // Both replay and annotation can suspend input before the overlay changes.
+    private bool loading
+    {
+        get;
+        set
+        {
+            field = value;
+            foreach (var overlay in windows) overlay.PauseGuidance(value);
+        }
+    }
     public bool Refresh { get; private set; }
     public CapturedFrame[] Frames => frames;
     private readonly IReadOnlyList<PixelRect> recent;

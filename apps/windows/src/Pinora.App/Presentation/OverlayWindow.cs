@@ -22,6 +22,9 @@ internal sealed partial class OverlayWindow : Window
     // Enter can start the preferred tool even when that action lives in a menu.
     private UIElement DefaultTarget => defaultButton.IsVisible ? defaultButton : buttons;
     private readonly CaptureAction done;
+    private readonly string? windowHint;
+    private readonly string selectionHint;
+    private bool guidancePaused;
     private readonly Button size = new();
     private PixelRect region;
     private readonly ToolbarStrip buttons = new() { Cursor = Cursors.Arrow };
@@ -130,7 +133,23 @@ internal sealed partial class OverlayWindow : Window
         PreviewKeyDown += HandleKey;
 
         done = preferences.EditOnDone ? CaptureAction.Edit : CaptureAction.Copy;
+        bool zh = Ui.Chinese;
+        if (preferences.SmartWindowSelection)
+            windowHint = zh ? "单击选窗口 · 拖动框选" : "Click to select window · Drag for a region";
+        // Bare Enter, E and C follow HandleKey. Global letter and Enter bindings require modifiers.
+        selectionHint = done == CaptureAction.Copy
+            ? (zh ? "Enter 复制 · E 标注" : "Enter to copy · E to annotate")
+            : (zh ? "Enter 标注 · C 复制" : "Enter to annotate · C to copy");
         defaultButton = BuildCaptureBar(!preferences.Loupe.Disabled);
+        defaultButton.IsKeyboardFocusedChanged += (_, _) => RefreshGuidance();
+        defaultButton.IsVisibleChanged += (_, _) => RefreshGuidance();
+        buttons.IsKeyboardFocusedChanged += (_, _) => RefreshGuidance();
+        IsEnabledChanged += (_, _) => RefreshGuidance();
+        buttons.IsVisibleChanged += (_, _) => RefreshGuidance();
+        MoreMenu.Opened += (_, _) => RefreshGuidance();
+        MoreMenu.Closed += (_, _) => RefreshGuidance();
+        LoupeMenu.Opened += (_, _) => RefreshGuidance();
+        LoupeMenu.Closed += (_, _) => RefreshGuidance();
         fields.Dismissed += ToggleSize;
         fields.Submitted += box => Resized?.Invoke(box) == true;
         toolbar = ToolbarFrame(new StackPanel { Children = { buttons, fields } });
@@ -188,12 +207,38 @@ internal sealed partial class OverlayWindow : Window
         if (!cloaked) Opacity = 1;
     }
 
-    public void PreviewWindow(PixelRect box) => surface.Update(box, true);
+    internal void PauseGuidance(bool paused)
+    {
+        guidancePaused = paused;
+        RefreshGuidance();
+    }
+
+    private void RefreshGuidance()
+    {
+        string? hint = null;
+        if (!guidancePaused && IsEnabled && !CaptureMenuOpen && !EditingSize && inlineEditor == null)
+        {
+            if (surface.Previewing && !loupeEnabled)
+                hint = windowHint;
+            else if (actions.IsVisible && buttons.IsVisible && region.Area <= CapturedFrame.MaxPixels &&
+                Keyboard.FocusedElement == DefaultTarget)
+                hint = selectionHint;
+        }
+        surface.SetGuidance(hint);
+    }
+
+    public void PreviewWindow(PixelRect box)
+    {
+        surface.Update(box, true);
+        RefreshGuidance();
+    }
 
     public void RenderSelection(PixelRect selection)
     {
         region = selection;
         surface.Update(selection);
+        if (actions.IsVisible) RefreshGuidance();
+        else surface.SetGuidance(null);
     }
 
     public int GripPixels => (int)Math.Ceiling(6 * VisualTreeHelper.GetDpi(this).DpiScaleX);
@@ -205,6 +250,7 @@ internal sealed partial class OverlayWindow : Window
         if (note.Text != sessionNote) ShowNote(sessionNote);
         CloseCaptureMenus();
         surface.ReserveToolbar(default);
+        surface.SetGuidance(null);
     }
 
     public void Probe(CapturedFrame frame, PixelPoint point, SampleFormat format, Action<string>? copy)
@@ -269,7 +315,8 @@ internal sealed partial class OverlayWindow : Window
         CommandIcon.DescribeAction(size, $"{Ui.ExactPositionAndDimensionsG} · {selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px\n{Ui.PreviousRegionNextRegion}");
         actions.Visibility = Visibility.Visible;
         toolbar.MaxWidth = ActualWidth;
-        double labelRoom = surface.LabelHeight(VisualTreeHelper.GetDpi(this)) + CaptureChromeLayout.Gap;
+        double labelRoom = surface.LabelHeight(VisualTreeHelper.GetDpi(this), EditingSize ? null : selectionHint)
+            + CaptureChromeLayout.Gap;
         toolbar.MaxHeight = Math.Max(0, ActualHeight - labelRoom);
         if (!EditingSize) LayoutCaptureBar();
         toolbar.Measure(RenderSize);
@@ -277,6 +324,7 @@ internal sealed partial class OverlayWindow : Window
         Activate();
         if (!EditingSize)
             DefaultTarget.Focus();
+        RefreshGuidance();
     }
 
     private void PositionToolbar(Size measured)
