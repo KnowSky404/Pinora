@@ -77,6 +77,38 @@ public sealed class CommandReleaseTests
     });
 
     [Theory]
+    [InlineData(Key.Enter)]
+    [InlineData(Key.Space)]
+    public Task GalleryRemovalButtonRequiresAnUnmodifiedNewPress(Key key) => StaThread.Run(() =>
+    {
+        var history = new RecentImages();
+        history.Configure(true, 5);
+        Assert.True(history.Remember(new Whiteboard(48, 40, false).Create()));
+        Assert.True(history.Remember(new Whiteboard(36, 28, false).Create()));
+        var before = history.Entries.ToArray();
+        var gallery = new RecentWindow(history);
+        try
+        {
+            gallery.Show();
+            Assert.True(gallery.Activate());
+            Assert.True(gallery.Remove.Focus());
+            Assert.Same(before[0], gallery.List.SelectedItem);
+            Send(gallery.Remove, Key.LeftCtrl, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+            Send(gallery.Remove, key, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+            Assert.Equal(2, history.Entries.Count);
+            Assert.Same(gallery.Remove, Target);
+            Send(gallery.Remove, Key.LeftCtrl, ModifierKeys.None, Keyboard.PreviewKeyUpEvent, key);
+            RepeatThenRelease(key);
+            Assert.Equal(2, history.Entries.Count);
+            Assert.Same(before[0], gallery.List.SelectedItem);
+            Assert.Same(gallery.Remove, Target);
+            Press(key);
+            Assert.Same(before[1], Assert.Single(history.Entries));
+        }
+        finally { gallery.Close(); }
+    });
+
+    [Theory]
     [InlineData(Key.C, false)]
     [InlineData(Key.C, true)]
     [InlineData(Key.T, false)]
