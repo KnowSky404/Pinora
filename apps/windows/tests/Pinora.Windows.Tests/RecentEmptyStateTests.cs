@@ -174,6 +174,8 @@ public sealed class RecentEmptyStateTests
                 Assert.True(ToolTipService.GetShowOnDisabled(gallery.Keep));
                 Assert.Contains(Ui.Chinese ? "自动暂存" : "Automatic history", gallery.Empty.Text);
                 Assert.Contains(Ui.Chinese ? "暂存目录" : "cache folder", gallery.EmptyHint.Text);
+                Assert.Contains(pending ? Ui.Chinese ? "关闭此窗口" : "close this window" :
+                    Ui.Chinese ? "重启 Pinora" : "restart Pinora", gallery.EmptyHint.Text);
                 Assert.DoesNotContain(Ui.RememberOutputsUntilExit, gallery.EmptyHint.Text);
                 Assert.Equal(pending, history.Enabled);
                 Assert.Empty(history.Entries);

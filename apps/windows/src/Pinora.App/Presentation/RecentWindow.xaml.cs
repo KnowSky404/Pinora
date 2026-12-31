@@ -170,7 +170,8 @@ internal partial class RecentWindow : Window
         string hint = selection.Length == 0 ? "" : "\n" + selection;
         if (automatic?.Failed == true)
             return (Ui.Chinese ? "自动暂存不可用" : "Automatic history unavailable",
-                (Ui.Chinese ? "旧图可能仍在磁盘上。请检查原暂存目录。" : "Old images may remain on disk. Check the original cache folder.") + hint);
+                (Ui.Chinese ? "旧图可能仍在磁盘上。请先另存，检查原暂存目录后重启 Pinora 重试。" :
+                    "Old files may remain. Save your work, check the original cache folder and restart Pinora.") + hint);
         if (automatic?.PendingSave == true)
             return (Ui.Chinese ? "自动暂存尚未同步" : "Automatic history not synced",
                 (Ui.Chinese ? "请检查暂存目录，然后关闭此窗口重试。" : "Check the cache folder, then close this window to retry.") + hint);

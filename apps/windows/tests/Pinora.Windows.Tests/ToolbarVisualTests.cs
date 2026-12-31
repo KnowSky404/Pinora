@@ -192,6 +192,7 @@ public sealed class ToolbarVisualTests
                 gallery.UpdateLayout();
                 Assert.True(gallery.ResetEmpty.IsVisible);
                 Assert.Contains(Pinora.App.Ui.Chinese ? "暂存目录" : "cache folder", gallery.EmptyHint.Text);
+                if (!pending) Assert.Contains(Pinora.App.Ui.Chinese ? "重启 Pinora" : "restart Pinora", gallery.EmptyHint.Text);
                 Assert.False(gallery.StorageState.IsVisible);
                 SaveBitmap(GalleryFrame(gallery.Panel, 1.25), $"history-empty-{(pending ? "pending" : "failed")}-{language}-540", dark);
                 var host = Assert.IsType<Grid>(gallery.EmptyState.Parent);
