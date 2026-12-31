@@ -19,7 +19,7 @@ public sealed class OverlayCommandReleaseTests
         new(window.Display.X + 25, window.Display.Y + 12, 230, 85);
 
     private static Task Check(Action<SelectionSession, OverlayWindow[], List<CaptureAction>, Task<Selection?>> verify,
-        bool twoWindows = false) => StaThread.Run(() =>
+        bool twoWindows = false, bool replay = false) => StaThread.Run(() =>
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var frames = Enumerable.Range(0, twoWindows ? 2 : 1).Select(index =>
@@ -30,7 +30,8 @@ public sealed class OverlayCommandReleaseTests
         // No output controller or desktop capture. Only inspect the selection and dispatched commands.
         using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray(),
             cursorPosition: () => new(work.X + 25, work.Y + 12),
-            preferences: new() { SmartWindowSelection = false });
+            preferences: new() { SmartWindowSelection = false },
+            imagesToReplay: replay ? [new(new Whiteboard(48, 60, false).Create(), DateTime.Now)] : null);
         var result = session.Interact(Stopwatch.GetTimestamp());
         var windows = PresentationSource.CurrentSources.Cast<PresentationSource>()
             .Where(source => source.Dispatcher == Dispatcher.CurrentDispatcher)
@@ -160,4 +161,103 @@ public sealed class OverlayCommandReleaseTests
             Assert.True(result.IsCompletedSuccessfully);
             Assert.Equal(Area(windows[1]), result.GetAwaiter().GetResult()?.Bounds);
         }, twoWindows: true);
+
+    private static void HoldQAfterControl(UIElement target)
+    {
+        Down(target, Key.LeftCtrl, ModifierKeys.Control);
+        Down(target, Key.Q, ModifierKeys.Control);
+        Up(target, Key.LeftCtrl, ModifierKeys.None, Key.Q);
+    }
+
+    private static void OpenReplay(SelectionSession session, Button copy, Key[] held,
+        Action<HistoryReplay, Button> check)
+    {
+        var owner = Window.GetWindow(copy);
+        bool timedOut = false;
+        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+        watchdog.Tick += (_, _) => { timedOut = true; session.Cancel(); };
+        var scheduled = owner.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = Assert.Single(owner.OwnedWindows.OfType<HistoryReplay>());
+            try
+            {
+                var bar = Assert.Single(((DockPanel)dialog.Content).Children.OfType<WrapPanel>());
+                var target = bar.Children.OfType<Button>().First();
+                Assert.True(target.Focus());
+                Up(target, Key.PageUp, ModifierKeys.None, held);
+                check(dialog, target);
+            }
+            finally { if (dialog.IsVisible) dialog.Close(); }
+        }, DispatcherPriority.ApplicationIdle);
+        watchdog.Start();
+        try
+        {
+            // The real Page Up handler blocks in ShowDialog until the scheduled input closes it.
+            Assert.True(Down(copy, Key.PageUp, ModifierKeys.None, held).Handled);
+            Assert.True(scheduled.Task.IsCompleted);
+            scheduled.Task.GetAwaiter().GetResult();
+            Assert.False(timedOut);
+        }
+        finally
+        {
+            watchdog.Stop();
+            if (!scheduled.Task.IsCompleted) scheduled.Abort();
+        }
+    }
+
+    [Fact]
+    public Task EnteringReplayWithQHeldCannotQuickSaveTheWholeHistoryImage() =>
+        Check((session, windows, actions, result) =>
+        {
+            var copy = Copy(windows[0]);
+            HoldQAfterControl(copy);
+            Assert.False(result.IsCompleted);
+            var whole = new PixelRect(0, 0, 48, 60);
+            OpenReplay(session, copy, [Key.Q], (dialog, target) =>
+            {
+                Assert.Equal(whole, dialog.Area);
+                Assert.False(Down(target, Key.Q).IsRepeat);
+                Assert.Null(dialog.Choice);
+                Assert.True(dialog.IsVisible);
+                Assert.False(result.IsCompleted);
+                Up(target, Key.Q);
+                Down(target, Key.Q);
+                Assert.Equal(CaptureAction.QuickSave, dialog.Choice);
+                Assert.False(dialog.IsVisible);
+            });
+            Assert.Empty(actions);
+            Assert.True(result.IsCompletedSuccessfully);
+            var choice = result.GetAwaiter().GetResult();
+            Assert.Equal(CaptureAction.QuickSave, choice?.Action);
+            Assert.Equal(whole, choice?.Bounds);
+            Assert.NotNull(session.HistoryImage);
+        }, replay: true);
+
+    [Fact]
+    public Task LeavingReplayWithQHeldCannotQuickSaveTheFrozenSelection() =>
+        Check((session, windows, actions, result) =>
+        {
+            var copy = Copy(windows[0]);
+            OpenReplay(session, copy, [], (dialog, target) =>
+            {
+                HoldQAfterControl(target);
+                Assert.Null(dialog.Choice);
+                Down(target, Key.Escape, ModifierKeys.None, Key.Q);
+                Assert.False(dialog.IsVisible);
+                Assert.Null(dialog.Choice);
+            });
+            WithKeys(ModifierKeys.None, () => Assert.True(copy.Focus()), Key.Q);
+            Up(copy, Key.Escape, ModifierKeys.None, Key.Q);
+            Assert.False(Down(copy, Key.Q).IsRepeat);
+            Assert.Empty(actions);
+            Assert.False(result.IsCompleted);
+            Assert.Null(session.HistoryImage);
+            Up(copy, Key.Q);
+            Down(copy, Key.Q);
+            Up(copy, Key.Q);
+            Assert.Equal(CaptureAction.QuickSave, Assert.Single(actions));
+            Assert.True(result.IsCompletedSuccessfully);
+            Assert.Equal(Area(windows[0]), result.GetAwaiter().GetResult()?.Bounds);
+            Assert.Null(session.HistoryImage);
+        }, replay: true);
 }
