@@ -12,10 +12,16 @@ internal sealed class CommandKeyState
 
     internal void Attach(Window window)
     {
-        window.PreviewKeyUp += (_, e) => held.Remove(ShortcutKeys.EventKey(e));
-        // A release in another application may not reach this window.
+        window.PreviewKeyUp += Release;
+        // A disabled window or another application may receive the key-up instead.
         window.Activated += (_, _) => held.RemoveWhere(Keyboard.IsKeyUp);
+        window.IsEnabledChanged += (_, _) =>
+        {
+            if (window.IsEnabled) held.RemoveWhere(Keyboard.IsKeyUp);
+        };
     }
+
+    internal void Release(object sender, KeyEventArgs e) => held.Remove(ShortcutKeys.EventKey(e));
 
     internal bool IsRepeat(KeyEventArgs e)
     {

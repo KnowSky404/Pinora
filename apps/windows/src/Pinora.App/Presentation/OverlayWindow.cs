@@ -311,7 +311,7 @@ internal sealed partial class OverlayWindow : Window
         if (EditingSize && e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         var key = ShortcutKeys.EventKey(e);
         var modifiers = Keyboard.Modifiers;
-        bool repeat = EditingSize ? e.IsRepeat : commandKeys.IsRepeat(e);
+        bool repeat = commandKeys.IsRepeat(e);
         if ((repeat || modifiers != ModifierKeys.None) && key is Key.Enter or Key.Space ||
             e.IsRepeat && (key == Key.G || EditingSize && key == Key.Escape))
         {

@@ -298,7 +298,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     preferences: Preferences, imagesToReplay: Recent.Entries);
                 active.CreateEditor = (choice, source) => new EditorWindow(source,
                     (action, rendered, token) => active.WithoutOverlays(() =>
-                        Output(choice with { Action = action }, rendered, token)), Preferences);
+                        Output(choice with { Action = action }, rendered, token)), Preferences, commandKeys: active.CommandKeys);
                 session = active;
                 selected = await active.Interact(capture.RequestedAt);
                 if (active.EditedBounds is { } bounds)

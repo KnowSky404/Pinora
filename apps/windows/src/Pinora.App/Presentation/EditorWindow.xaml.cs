@@ -518,7 +518,7 @@ public partial class EditorWindow : Window
             if (!repeat) ToggleToolDetails();
             return;
         }
-        if ((repeat || IgnoreToolbarKey(e)) && (e.Key == Key.Escape ||
+        if ((repeat || Keyboard.Modifiers != ModifierKeys.None) && (e.Key == Key.Escape ||
             e.Key is Key.Enter or Key.Space && Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase))
         {
             e.Handled = true;

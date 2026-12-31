@@ -25,7 +25,7 @@ internal sealed class HistoryReplay : Window
     internal PixelRect Area { get; private set; }
     internal CaptureAction? Choice { get; private set; }
 
-    internal HistoryReplay(IReadOnlyList<RecentImage> entries)
+    internal HistoryReplay(IReadOnlyList<RecentImage> entries, CommandKeyState? commandKeys = null)
     {
         if (entries.Count == 0) throw new ArgumentException(nameof(entries));
         this.entries = entries;
@@ -79,7 +79,7 @@ internal sealed class HistoryReplay : Window
             Select(origin, Point(e));
             view.ReleaseMouseCapture();
         };
-        var commandKeys = new CommandKeyState();
+        commandKeys ??= new();
         commandKeys.Attach(this);
         PreviewKeyDown += (_, e) =>
         {
