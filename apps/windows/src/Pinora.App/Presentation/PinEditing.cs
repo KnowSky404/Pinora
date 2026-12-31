@@ -77,7 +77,7 @@ internal sealed partial class PinWindow
             else
                 manager.Output?.Invoke(action, result);
             return false;
-        }, manager.Preferences with { Export = new() }, draft);
+        }, manager.Preferences with { Export = new() }, draft, commandKeys);
         var menu = ContextMenu;
         editing = editor;
         ContextMenu = null;

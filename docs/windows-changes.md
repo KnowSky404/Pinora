@@ -1,5 +1,17 @@
 # Windows 分线变更记录
 
+## main · 0.9.1-rc.5 · 维护候选，未发布
+
+- [先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md) 修复普通截图和标注中按键未完全松开导致的意外复制、保存、贴图或删除。进出历史图片回放、关闭尺寸精调和切换菜单时同样有效。避免在贴图菜单里误复制原文。最近图片中的 Shift+Delete 也不会因先松开 Shift 而移除当前项。旧版请先松开字母键或删除键，再松开修饰键。
+- 包含 [#338](https://github.com/KnowSky404/Pinora/pull/338) 的历史图片回放修复及此前三个维护补丁。RC.4 对应 `c9c8c33455835de5ae8987ff2210bcf5fce3cc66`，[CI 52962687985 / 1](https://github.com/KnowSky404/Pinora/actions/runs/52962687985) 清单 SHA-256 为 `f1fa61126075cea36af6ecba69b1b8b0cf7274197a9e34dc9284b0cf90ef4f67`。
+- 本轮继续使用 0.9.1 PATCH。安装身份、文件和设置格式不变。只验收本次合入 main 后的新包。
+
+## main · 0.9.1-rc.4 · 维护候选，未发布
+
+- [历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md) 修复 Ctrl+Q 或 Shift+Q 误快存历史图片、Ctrl+P 误贴图的问题。Ctrl+T 现在与按钮提示一致。使用旧版时请先按 Esc 离开回放再按其他组合键。
+- 包含 [#327](https://github.com/KnowSky404/Pinora/pull/327)、[#323](https://github.com/KnowSky404/Pinora/pull/323) 和 [#320](https://github.com/KnowSky404/Pinora/pull/320)。上次维护候选 [RC.3](https://github.com/KnowSky404/Pinora/commit/bacf23c46fca86e6ddbe1d2a69971d452b22f4e9) 的合并提交为 `bacf23c46fca86e6ddbe1d2a69971d452b22f4e9`，[CI 52948524696 / 1](https://github.com/KnowSky404/Pinora/actions/runs/52948524696) 清单 SHA-256 为 `8a77b88b3db70bc6912858e78ccd41b4b8d05d59b208b2bceaa27bb1452edc30`。
+- 本次仅修改历史图片回放的按键处理。安装身份、运行时、存储和设置保持不变。请重新验收本次提交的完整包。
+
 ## main · 0.9.1-rc.3 · 维护候选，未发布
 
 - [重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md) 修复重做丢弃修改并让复制跳过效果确认的问题。两种快捷键和按钮行为一致。旧版请在重做或输出前明确应用修改。敏感内容使用纯色遮盖并检查输出。
@@ -102,6 +114,8 @@
 - 双线治理调整 CI、文档和发布预检。保留应用源码与安装器。治理后按新 SHA 重新取包，旧 Beta 真机结论仅作历史参考。
 
 ## develop · 0.10.0-alpha.10 · 设置与输出，未发布
+
+- 同步主线 [RC.5 先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)。修复截图和标注中切换组合后的误输出或删除，保护进出回放、精调、贴图菜单和图库按钮。先松开动作键后可以再次执行。
 
 - 在最近图片里识别文字后，关闭结果即可继续处理下一张，原来的筛选、排序和滚动位置还在。
 
