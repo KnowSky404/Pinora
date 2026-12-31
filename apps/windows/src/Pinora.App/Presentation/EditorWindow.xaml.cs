@@ -631,8 +631,8 @@ public partial class EditorWindow : Window
             case Key.Z: History(false); break;
             case Key.Y: History(true); break;
             case Key.T: if (!e.IsRepeat) Finish(CaptureAction.Pin); break;
-            case Key.C: Finish(CaptureAction.Copy); break;
-            case Key.S: Finish(CaptureAction.Save); break;
+            case Key.C: if (!e.IsRepeat) Finish(CaptureAction.Copy); break;
+            case Key.S: if (!e.IsRepeat) Finish(CaptureAction.Save); break;
             default: return;
         }
         e.Handled = true;

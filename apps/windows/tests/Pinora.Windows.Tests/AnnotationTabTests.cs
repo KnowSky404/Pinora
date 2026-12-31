@@ -22,11 +22,12 @@ public sealed class AnnotationTabTests
 
     private static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
 
-    private static bool Preview(UIElement source, Key key, ModifierKeys modifier = ModifierKeys.None)
+    private static bool Preview(UIElement source, Key key, ModifierKeys modifier = ModifierKeys.None,
+        RoutedEvent? inputEvent = null, bool repeat = false)
     {
         Assert.Same(source, Keyboard.FocusedElement);
         var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(source)!, 0, key)
-            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            { RoutedEvent = inputEvent ?? Keyboard.PreviewKeyDownEvent };
         if (modifier == ModifierKeys.None) source.RaiseEvent(e);
         else
         {
@@ -40,7 +41,13 @@ public sealed class AnnotationTabTests
             {
                 Assert.True(SetKeyboardState(state));
                 Assert.Equal(modifier, Keyboard.Modifiers);
-                source.RaiseEvent(e);
+                if (inputEvent == null) source.RaiseEvent(e);
+                else
+                {
+                    e.Source = source;
+                    InputManager.Current.ProcessInput(e);
+                    Assert.Equal(repeat, e.IsRepeat);
+                }
             }
             finally { Assert.True(SetKeyboardState(original)); }
         }
@@ -83,6 +90,57 @@ public sealed class AnnotationTabTests
             Assert.Empty(outputs);
             Assert.True(editor.IsVisible);
             editor.Close();
+            Assert.Same(source, pin.Snapshot().Image);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Theory]
+    [InlineData(Key.C, false)]
+    [InlineData(Key.C, true)]
+    [InlineData(Key.S, false)]
+    public Task HeldOutputKeyDoesNotResubmitAfterReturningToTheCanvas(Key key, bool failFirst) => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var attempts = new List<CaptureAction>();
+        var pins = new PinWindows
+        {
+            CopyImage = (_, _) =>
+            {
+                attempts.Add(CaptureAction.Copy);
+                return failFirst && attempts.Count == 1
+                    ? Task.FromException(new InvalidOperationException()) : Task.CompletedTask;
+            },
+            Output = (action, _) => attempts.Add(action)
+        };
+        try
+        {
+            var source = new Whiteboard(320, 180, false).Create();
+            var pin = pins.Add(source, NativeDesktop.CursorPosition());
+            pin.EditPin();
+            var editor = Assert.Single(pin.OwnedWindows.OfType<EditorWindow>());
+            Assert.True(pin.Activate());
+            editor.FocusDrawing();
+            var canvas = Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement);
+            var expected = key == Key.C ? CaptureAction.Copy : CaptureAction.Save;
+            void Down(bool repeat)
+            {
+                Assert.True(Preview(canvas, key, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent, repeat));
+                StaThread.Until(() => editor.IsEnabled);
+                Assert.Same(canvas, Keyboard.FocusedElement);
+            }
+            void Up() => Preview(canvas, key, ModifierKeys.Control, Keyboard.PreviewKeyUpEvent);
+
+            Down(false);
+            Assert.Equal(expected, Assert.Single(attempts));
+            Down(true);
+            Down(true);
+            Assert.Equal(expected, Assert.Single(attempts));
+            Up();
+            Down(false);
+            Up();
+            Assert.Equal(new[] { expected, expected }, attempts);
+            Assert.True(editor.IsVisible && !editor.Accepted);
             Assert.Same(source, pin.Snapshot().Image);
         }
         finally { pins.CloseAll(); }
