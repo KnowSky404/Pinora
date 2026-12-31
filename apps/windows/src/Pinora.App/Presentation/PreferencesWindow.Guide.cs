@@ -35,11 +35,12 @@ public partial class PreferencesWindow
             new("O", zh ? "在本机识别文字" : "Read text locally")
         ];
         SelectionKeys.ItemsSource = selection;
-        CanvasTitle.Text = zh ? "标注截图时" : "Annotating a capture";
+        CanvasTitle.Text = zh ? "在截图标注画布上" : "On the annotation canvas";
         GuideRow[] canvas =
         [
             new("V", zh ? "切换到选择工具" : "Use the selection tool"),
-            new(zh ? "空格" : "Space", zh ? "用文字或编号工具在可见区域中心放置标注" : "With Text or Step, place a label in the center of the view"),
+            new(zh ? "空格" : "Space", zh ? "用文字或编号工具在可见区域中心放置标注"
+                : $"With {Ui.Text} or {Ui.Number}, place a label in the center of the view"),
             new("Ctrl+Z", zh ? "撤销" : "Undo"),
             new("Ctrl+S", zh ? "保存标注后的截图" : "Save the annotated image"),
             new("Ctrl+T", zh ? "把标注后的截图贴到桌面" : "Pin the annotated image"),
