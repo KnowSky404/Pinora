@@ -140,13 +140,36 @@ internal partial class RecentWindow : Window
         PreviewInfo.Visibility = Viewport.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
         Actual.IsEnabled = entry != null;
         if (!keepView) UpdateZoom();
-        EmptyState.Visibility = n == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ResetEmpty.Visibility = matches == 0 && total > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Empty.Text = n > 0 ? "" : !recent.Enabled ? Ui.HistoryIsOff :
-            total == 0 ? Ui.NoRecentOutputsYet :
-            matches == 0 ? (Ui.Chinese ? $"没有匹配的图片。列表中仍有 {total} 张。" : $"No matches. {total} still in history.") :
-            (Ui.Chinese ? "请从列表中选择图片。" : "Select an image from the list.");
+        UpdateEmptyState();
         UpdateCommands(n, entry, keepDraft);
+    }
+
+    private void UpdateEmptyState()
+    {
+        bool selected = List.SelectedItems.Count > 0;
+        int total = recent.Entries.Count;
+        bool filtered = total > 0 && List.Items.Count == 0;
+        EmptyState.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
+        ResetEmpty.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
+        (Empty.Text, EmptyHint.Text) = selected ? ("", "") : EmptyMessage(total, filtered);
+        EmptyHint.Visibility = EmptyHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private (string Title, string Hint) EmptyMessage(int total, bool filtered)
+    {
+        if (filtered)
+            return (Ui.Chinese ? $"没有匹配的图片。列表中仍有 {total} 张。" : $"No matches. {total} still in history.", "");
+        if (total > 0)
+            return (Ui.Chinese ? "请从列表中选择图片。" : "Select an image from the list.", "");
+
+        // An empty session does not mean that the encrypted cache is empty.
+        if (automatic?.Failed == true)
+            return (Ui.Chinese ? "自动暂存不可用" : "Automatic history unavailable",
+                Ui.Chinese ? "请检查暂存目录。之前的图片可能仍在磁盘上。" : "Check the cache folder. Earlier images may still be on disk.");
+        if (automatic?.PendingSave == true)
+            return (Ui.Chinese ? "自动暂存尚未同步" : "Automatic history not synced",
+                Ui.Chinese ? "请检查暂存目录，然后关闭此窗口重试。" : "Check the cache folder, then close this window to retry.");
+        return recent.Enabled ? (Ui.NoRecentOutputsYet, Ui.RecentOutputHint) : (Ui.HistoryIsOff, Ui.EnableHistoryHint);
     }
 
     private void UpdateCommands(int n, RecentImage? entry, bool keepDraft)
@@ -189,7 +212,7 @@ internal partial class RecentWindow : Window
         StorageState.Text = automatic.Failed ? Ui.AutoHistoryFailure : on
             ? (Ui.Chinese ? "自动加密暂存已开启，重启后自动恢复。目录 " : "Encrypted cache on. Restores on restart. Folder ") + automatic.Folder
             : (Ui.Chinese ? "默认关闭。勾选记住输出图片后可启用跨会话暂存。" : "Off by default. Enable session history first.");
-        StorageNotice.Text = automatic.PendingSave ? Ui.CacheUnsaved : on ? (Ui.Chinese ? "移除、清空或降低上限也会更新磁盘暂存。手动快照独立保留。" :
+        StorageNotice.Text = automatic.Failed ? Ui.AutoHistoryFailure : automatic.PendingSave ? Ui.CacheUnsaved : on ? (Ui.Chinese ? "移除、清空或降低上限也会更新磁盘暂存。手动快照独立保留。" :
             "Removing images, clearing or lowering the limit also updates the cache. Manual snapshots stay separate.") : Ui.KeepsTheImageSentToCopy;
         Keep.Content = on ? (Ui.Chinese ? "自动暂存已开启" : "Automatic history on") : Ui.RememberOutputsUntilExit;
     }
@@ -231,6 +254,7 @@ internal partial class RecentWindow : Window
             changingStorage = false;
             Panel.IsEnabled = true;
             UpdateStorage();
+            UpdateEmptyState();
         }
     }
 

@@ -153,9 +153,12 @@
                         <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
                             <Image x:Name="Preview" Stretch="Uniform"/>
                         </ScrollViewer>
-                        <StackPanel x:Name="EmptyState" VerticalAlignment="Center" Margin="8">
+                        <StackPanel x:Name="EmptyState" VerticalAlignment="Center" MaxWidth="420" Margin="8">
                             <TextBlock x:Name="Empty" TextAlignment="Center" Foreground="{DynamicResource Ink}"
+                                       FontSize="18" FontWeight="SemiBold"
                                        TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="EmptyHint" TextAlignment="Center" Foreground="{DynamicResource Muted}"
+                                       TextWrapping="Wrap" Margin="0,8,0,0"/>
                             <Button x:Name="ResetEmpty" Click="ResetClick" HorizontalAlignment="Center" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Grid>
