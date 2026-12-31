@@ -439,7 +439,7 @@ internal sealed partial class OverlayWindow : Window
             or Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.F10 or Key.F11 or Key.Add or Key.Subtract)
         {
             e.Handled = true;
-            if (!e.IsRepeat)
+            if (!repeat)
                 ToolRequested?.Invoke(key);
             return;
         }

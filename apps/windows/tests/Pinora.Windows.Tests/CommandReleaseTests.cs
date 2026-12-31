@@ -90,6 +90,31 @@ public sealed class CommandReleaseTests
     }
 
     [Fact]
+    public Task GalleryOnlyStartsRenamingOnAFreshF2Press() => StaThread.Run(() =>
+    {
+        var history = new RecentImages();
+        history.Configure(true, 5);
+        Assert.True(history.Remember(new Whiteboard(48, 40, false).Create()));
+        var entry = Assert.Single(history.Entries);
+        var gallery = new RecentWindow(history);
+        try
+        {
+            gallery.Show();
+            Assert.True(gallery.Activate());
+            gallery.List.Focus();
+            Assert.True(gallery.List.IsKeyboardFocusWithin);
+            ReleaseShift(Key.F2);
+            RepeatThenRelease(Key.F2);
+            Assert.True(gallery.List.IsKeyboardFocusWithin);
+            Assert.Same(entry, gallery.List.SelectedItem);
+            Press(Key.F2);
+            Assert.True(gallery.EntryName.IsKeyboardFocusWithin);
+            Assert.Same(entry, Assert.Single(history.Entries));
+        }
+        finally { gallery.Close(); }
+    });
+
+    [Fact]
     public Task ReleasingShiftDoesNotRemoveTheSelectedRecentImage() => StaThread.Run(() =>
     {
         var history = new RecentImages();
