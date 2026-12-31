@@ -56,7 +56,7 @@ internal sealed class SelectionSurface : FrameworkElement
         InvalidateVisual();
     }
 
-    internal bool Previewing => preview && !selection.IsEmpty;
+    internal bool Previewing => preview && !display.Intersect(selection).IsEmpty;
 
     internal void SetGuidance(string? text)
     {

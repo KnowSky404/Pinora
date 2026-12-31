@@ -67,6 +67,12 @@ public sealed class SelectionGuidanceTests
         Assert.EndsWith(hover, Label(overlay));
         var peer = Assert.IsAssignableFrom<WindowAutomationPeer>(UIElementAutomationPeer.CreatePeerForElement(overlay));
         Assert.Equal(hover, peer.GetHelpText());
+        // Every monitor sees the same physical box. A monitor with no visible part has no window action.
+        overlay.PreviewWindow(box with { X = overlay.Display.Right });
+        Assert.Empty(Label(overlay));
+        Assert.Empty(peer.GetHelpText());
+        overlay.PreviewWindow(box);
+        Assert.Equal(hover, peer.GetHelpText());
         session.Press(overlay, false);
         Assert.DoesNotContain(hover, Label(overlay));
         Assert.Empty(peer.GetHelpText());
@@ -174,6 +180,8 @@ public sealed class SelectionGuidanceTests
         Pump(host);
         Assert.Equal("160 × 100 px", Label(first));
         Assert.Contains("Enter", Label(host));
+        Assert.Empty(AutomationProperties.GetHelpText(first));
+        Assert.Contains("Enter", AutomationProperties.GetHelpText(host));
         EditorWindow? editor = null;
         var pixels = new uint[160 * 100];
         session.CreateEditor = (_, image) =>
@@ -183,6 +191,7 @@ public sealed class SelectionGuidanceTests
         };
         Press(host, Key.E);
         Assert.DoesNotContain("Enter", Label(host));
+        Assert.Empty(AutomationProperties.GetHelpText(host));
         StaThread.Until(() => editor != null);
         Assert.DoesNotContain(pixels, pixel => (pixel & 0xffffff) != 0);
         Assert.Equal(Label(first), Label(host));
