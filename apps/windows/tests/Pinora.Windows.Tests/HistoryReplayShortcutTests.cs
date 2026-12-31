@@ -48,7 +48,7 @@ public sealed class HistoryReplayShortcutTests
     private static Button FocusQuickSave(HistoryReplay viewer)
     {
         var bar = Assert.Single(((DockPanel)viewer.Content).Children.OfType<WrapPanel>());
-        var button = bar.Children.OfType<Button>().Single(b => AutomationProperties.GetName(b) == Ui.QuickSaveQ);
+        var button = bar.Children.OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "ReplayQuickSave");
         Assert.True(button.Focus());
         return button;
     }
