@@ -484,11 +484,13 @@ public partial class EditorWindow : Window
 
     private bool HasPolylineDraft => Tool == MarkTool.Polyline && points.Count > 0;
 
+    private AnnotationHistoryState HistoryState => new(Layer.CanUndo, Layer.CanRedo, HasPolylineDraft);
+    private bool CanRedoAnnotation => HistoryState.CanRedo && !HasCanvasMark && !HasSelectionDraft;
+
     private void UpdateHistoryButtons()
     {
-        var state = new AnnotationHistoryState(Layer.CanUndo, Layer.CanRedo, HasPolylineDraft);
-        Undo.IsEnabled = state.CanUndo || HasCanvasMark;
-        Redo.IsEnabled = state.CanRedo && !HasCanvasMark;
+        Undo.IsEnabled = HistoryState.CanUndo || HasCanvasMark;
+        Redo.IsEnabled = CanRedoAnnotation;
     }
 
     private void RefreshHistory()

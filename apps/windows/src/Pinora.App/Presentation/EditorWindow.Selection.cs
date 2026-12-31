@@ -14,6 +14,7 @@ public partial class EditorWindow
     private Point dragStart;
     private double dragScale;
     private bool fillingSelection;
+    private bool selectionValid = true;
     private RadioButton SelectButton => ToolButton(MarkTool.Select);
 
     private void InitializeSelection()
@@ -39,6 +40,9 @@ public partial class EditorWindow
             PreviewStyle();
         };
         EditWidth.ValueChanged += (_, _) => PreviewStyle();
+        EditEffectSize.ValueChanged += (_, _) => UpdateHistoryButtons();
+        EditEllipse.Checked += (_, _) => UpdateHistoryButtons();
+        EditEllipse.Unchecked += (_, _) => UpdateHistoryButtons();
         TrackComposition(EditText);
         EditText.GotKeyboardFocus += (_, _) => UpdateCompletionHint();
         EditText.LostKeyboardFocus += (_, _) => UpdateCompletionHint();
@@ -169,13 +173,21 @@ public partial class EditorWindow
         surface.Refresh();
     }
 
+    private void SetSelectionValidity(bool valid)
+    {
+        // A disabled parent during output must not make a valid edit look invalid.
+        selectionValid = valid;
+        ApplyEdit.IsEnabled = valid;
+        UpdateHistoryButtons();
+    }
+
     private void PreviewStyle()
     {
         if (fillingSelection || surface.Selected is not { Appearance: { } style } mark)
             return;
         if (!EditColor.IsValid || EditColor.PreviewColor is not { } color)
         {
-            ApplyEdit.IsEnabled = false;
+            SetSelectionValidity(false);
             Status.Text = Ui.InvalidHexColor;
             return;
         }
@@ -193,13 +205,13 @@ public partial class EditorWindow
                 Angle = int.Parse(((string)EditAngle.SelectedItem)[..^1])
             });
             surface.Draft = ReferenceEquals(next, mark) ? null : next;
-            ApplyEdit.IsEnabled = true;
+            SetSelectionValidity(true);
             Status.Text = "";
         }
         catch (InvalidOperationException error)
         {
             surface.Draft = null;
-            ApplyEdit.IsEnabled = false;
+            SetSelectionValidity(false);
             Status.Text = error.Message;
         }
         surface.Refresh();
@@ -215,7 +227,7 @@ public partial class EditorWindow
             Status.Text = Ui.Chinese ? "请先应用或取消当前效果的修改。" : "Apply or cancel the current effect changes first.";
             return false;
         }
-        if (!ApplyEdit.IsEnabled) return false;
+        if (!selectionValid) return false;
         return surface.Draft == null || ReplaceSelection(surface.Draft);
     }
 
@@ -275,7 +287,7 @@ public partial class EditorWindow
         SetSelection(null);
         surface.Draft = null;
         surface.Offset = default;
-        ApplyEdit.IsEnabled = true;
+        SetSelectionValidity(true);
         EditText.Clear();
         if (Tool == MarkTool.Select)
         {
@@ -286,11 +298,15 @@ public partial class EditorWindow
         surface.Refresh();
     }
 
+    private bool HasSelectionDraft => surface.Draft != null || UnappliedEffect != null || !selectionValid;
+
     private void History(bool forward)
     {
+        // Redo must never act as "discard changes", including when invoked by a shortcut.
+        if (forward && !CanRedoAnnotation) return;
         if (!CommitCanvasInput()) return;
         if (HasPolylineDraft) { if (!forward) RemoveVertex(); return; }
-        bool discard = surface.Draft != null || UnappliedEffect != null || !ApplyEdit.IsEnabled;
+        bool discard = HasSelectionDraft;
         ClearSelection();
         if (discard) return;
         if (forward) Layer.Redo();
