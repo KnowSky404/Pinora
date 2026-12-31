@@ -4,6 +4,10 @@
 
 独立的 [develop 路线图](https://github.com/KnowSky404/Pinora/blob/develop/docs/roadmap.md)跟踪多屏与交互工作。0.9.0 定版时该线为 [0.10.0-alpha.10](https://github.com/KnowSky404/Pinora/tree/9afdac76c48e877563e69110e500fd0e4e9d36aa)，独立构建、验收和发布。
 
+## Windows 0.9.1 · 维护候选
+
+RC.1 仅修复[标注属性中意外删除和输出 A1–A4](../specs/features/windows-annotation-delete.md)。仍需在 Windows 11 复验交互、安装、升级与回退。0.9.0 仍是公开正式版。
+
 ## Windows 0.9.0 · 正式版
 
 [Windows 0.9.0](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) 是原生 Windows 线首个正式版。它沿用 RC.14 的功能和数据格式。见[安装与升级](wiki/Installation.md)、[变更记录](windows-changes.md)和[构建与验证](wiki/Windows-090.md)。

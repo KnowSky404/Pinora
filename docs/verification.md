@@ -1,5 +1,9 @@
 # Windows 设备验收
 
+## 标注属性与画布删除
+
+[A1–A4](../specs/features/windows-annotation-delete.md) 的 Windows 11 真机验收待测。请在截图、贴图和白板分别选中一项标注，聚焦效果滑块、椭圆选项或收起的角度列表，按 Delete、退格键。在滑块上再按 Enter，应保留对象、参数和焦点，不复制或应用贴图。回画布后明确删除、撤销和复制，检查遮挡区域。再核对垃圾桶、文字原生删除和折线退点。使用合成图，记录中英文、混合缩放和系统剪贴板结果。
+
 ## Windows 0.9.0 · 正式版
 
 [发行页](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) · [构建身份、验收范围与 SHA-256](wiki/Windows-090.md) · [定版 PR #314](https://github.com/KnowSky404/Pinora/pull/314)

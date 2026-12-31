@@ -1,5 +1,10 @@
 # Windows 分线变更记录
 
+## main · 0.9.1-rc.1 · 维护候选，未发布
+
+- [标注属性与画布删除 A1–A4](../specs/features/windows-annotation-delete.md) 修复编辑属性时退格或 Delete 误删遮挡、随后 Enter 意外复制的风险。需要删除对象时，将焦点移回画布或使用垃圾桶按钮。
+- 相对 0.9.0 仅有兼容修复，采用 PATCH，安装身份、设置、格式与运行时不变。真机验收待做。回退到 0.9.0 后，在属性区避免使用这两个键并在输出前核对遮挡。
+
 ## main · 0.9.0 · 正式版
 
 [下载与发行说明](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) · [校验值与验收记录](wiki/Windows-090.md) · [RC.14 至正式版的变更](https://github.com/KnowSky404/Pinora/compare/windows-v0.9.0-rc.14...windows-v0.9.0)
