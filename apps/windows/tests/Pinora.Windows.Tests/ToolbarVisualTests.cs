@@ -181,11 +181,16 @@ public sealed class ToolbarVisualTests
                     Assert.InRange(start.Y, -1, scroll.ViewportHeight - item.ActualHeight + 1);
                 }
 
-                CheckSelection();
-                CheckInHeader(gallery.Filters);
-                Assert.True(gallery.StorageRow.TranslatePoint(default, gallery.HeaderScroll).Y >=
-                    gallery.HeaderScroll.ViewportHeight - 1);
-                Assert.True(gallery.EntryName.ActualWidth >= 80);
+                void CheckCompact()
+                {
+                    CheckSelection();
+                    CheckInHeader(gallery.Filters);
+                    Assert.True(gallery.StorageRow.TranslatePoint(default, gallery.HeaderScroll).Y >=
+                        gallery.HeaderScroll.ViewportHeight - 1);
+                    Assert.True(gallery.EntryName.ActualWidth >= 80);
+                }
+
+                CheckCompact();
                 gallery.EntryName.Text = "Draft";
                 Assert.True(gallery.Limit.Focus());
                 gallery.UpdateLayout();
@@ -213,7 +218,7 @@ public sealed class ToolbarVisualTests
                 Assert.Same(gallery.EntryName, Keyboard.FocusedElement);
                 gallery.Width = 540;
                 gallery.Height = 480;
-                CheckSelection();
+                CheckCompact();
                 gallery.List.SelectAll();
                 Assert.Equal(2, gallery.List.SelectedItems.Count);
                 CheckSelection();
