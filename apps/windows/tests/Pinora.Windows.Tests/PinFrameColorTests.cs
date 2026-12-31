@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -6,6 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -104,6 +107,103 @@ public sealed class PinFrameColorTests
         finally
         {
             pending.TrySetResult();
+            pins.CloseAll();
+        }
+    });
+
+    [Theory]
+    [InlineData(Key.L)]
+    [InlineData(Key.D1)]
+    public Task CopyKeepsWorkingTitleUntilF2CanReadAgain(Key change) => StaThread.Run(() =>
+    {
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writes = new List<string>();
+        var pins = new PinWindows { CopyImage = (_, _) => pending.Task, CopyText = writes.Add };
+        try
+        {
+            var pin = pins.Add(new Whiteboard(128, 96, false).Create(), NativeDesktop.CursorPosition());
+            PlaceUnderCursor(pin);
+            Assert.True(Press(pin, Key.M));
+            var copy = pin.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, Ui.CopyDisplayedPixelsCtrlC));
+            copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(Ui.PinoraWorkingDialog, pin.Title);
+            Assert.True(Press(pin, change));
+            Assert.Equal(Ui.PinoraWorkingDialog, pin.Title);
+            var peer = Assert.IsAssignableFrom<WindowAutomationPeer>(UIElementAutomationPeer.CreatePeerForElement(pin));
+            Assert.Equal(Ui.PinoraWorkingDialog, peer.GetName());
+            Assert.True(Press(pin, Key.F2));
+            Assert.Empty(writes);
+            pending.SetResult();
+            StaThread.Until(() => pin.Title != Ui.PinoraWorkingDialog);
+            Assert.Contains(change == Key.L ? Ui.Locked : 1d.ToString("P0"), pin.Title);
+            Assert.Equal(pin.Title, peer.GetName());
+            Assert.Empty(writes);
+            Assert.True(Press(pin, Key.F2));
+            Assert.Equal("#FFFFFF", Assert.Single(writes));
+        }
+        finally
+        {
+            pending.TrySetResult();
+            pins.CloseAll();
+        }
+    });
+
+    [Fact]
+    public Task InlineEditorKeepsItsPinNameLiveButOwnsOutputUntilClosed() => StaThread.Run(() =>
+    {
+        int outputs = 0;
+        var pins = new PinWindows { Output = (_, _) => outputs++ };
+        try
+        {
+            var pin = pins.Add(new Whiteboard(240, 160, false).Create(), NativeDesktop.CursorPosition());
+            pin.EditPin();
+            var editor = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
+            pin.ToggleLock(notify: false);
+            var peer = Assert.IsAssignableFrom<WindowAutomationPeer>(UIElementAutomationPeer.CreatePeerForElement(pin));
+            Assert.Contains(Ui.Locked, pin.Title);
+            Assert.Equal(pin.Title, peer.GetName());
+            pin.Send(CaptureAction.Save);
+            Assert.Equal(0, outputs);
+            editor.Close();
+            Assert.Contains(Ui.Locked, peer.GetName());
+            pin.Send(CaptureAction.Save);
+            Assert.Equal(1, outputs);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
+    public Task FirstInvertedTitleAlreadyAcceptsTheRenderedImage() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var outputs = new List<(CaptureAction Action, BitmapSource Image)>();
+        var pins = new PinWindows { Output = (action, image) => outputs.Add((action, image)) };
+        var source = new Whiteboard(128, 96, false).Create();
+        var pin = pins.Add(source, NativeDesktop.CursorPosition());
+        var title = DependencyPropertyDescriptor.FromProperty(Window.TitleProperty, typeof(PinWindow));
+        bool observed = false;
+        void Changed(object? sender, EventArgs e)
+        {
+            if (observed || !pin.Title.Contains(Ui.InvertLabel, StringComparison.Ordinal)) return;
+            observed = true;
+            // Observe the first notification synchronously, before the dispatcher can run another input turn.
+            pin.Send(CaptureAction.Save);
+        }
+        title.AddValueChanged(pin, Changed);
+        try
+        {
+            Assert.True(Press(pin, Key.D6));
+            StaThread.Until(() => observed);
+            var output = Assert.Single(outputs);
+            Assert.Equal(CaptureAction.Save, output.Action);
+            byte[] pixel = new byte[4];
+            output.Image.CopyPixels(new Int32Rect(64, 48, 1, 1), pixel, 4, 0);
+            Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+            Assert.Same(source, pin.Snapshot().Image);
+        }
+        finally
+        {
+            title.RemoveValueChanged(pin, Changed);
             pins.CloseAll();
         }
     });

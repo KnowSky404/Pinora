@@ -2,6 +2,8 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.10 [贴图处理状态与输出 B1–B4](../specs/features/windows-pin-busy-title.md) 让复制和反色期间的窗口名称反映实际忙状态，保留失败重试和关闭取消。
+
 - Alpha.10 [操作栏快捷键 S1–S4](../specs/features/windows-toolbar-shortcuts.md) 在菜单右侧和辅助功能中说明框选、编辑与贴图原位标注的固定操作键。
 
 - Alpha.10 同步 [RC.2 色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，额外验证整图缩略、继续编辑和完整输出。
