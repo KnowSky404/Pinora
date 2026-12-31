@@ -193,7 +193,7 @@ public partial class EditorWindow
 
     // Returning true leaves native input alone unless we explicitly handled a draft key.
     // Never pass an IME or popup key on to the inline Enter-to-finish fallback.
-    private bool HandleLocalInput(KeyEventArgs e)
+    private bool HandleLocalInput(KeyEventArgs e, bool repeat)
     {
         if (composingField != null || e.Key is Key.ImeProcessed or Key.DeadCharProcessed ||
             Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } or ComboBoxItem ||
@@ -208,7 +208,7 @@ public partial class EditorWindow
         if (modifiers == ModifierKeys.None && e.Key is Key.Enter or Key.Escape)
         {
             e.Handled = true;
-            if (e.IsRepeat) return true;
+            if (repeat) return true;
             if (creating)
             {
                 if (e.Key == Key.Escape) CancelCanvasInput();
@@ -221,7 +221,7 @@ public partial class EditorWindow
             modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S))
         {
             e.Handled = true;
-            if (!e.IsRepeat) Finish(e.Key == Key.T ? CaptureAction.Pin :
+            if (!repeat) Finish(e.Key == Key.T ? CaptureAction.Pin :
                 modifiers == ModifierKeys.Control ? CaptureAction.Save : CaptureAction.QuickSave);
         }
         return true;

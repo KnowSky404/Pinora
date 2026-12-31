@@ -19,6 +19,7 @@ internal readonly record struct Selection(PixelRect Bounds, PixelPoint Endpoint,
 internal sealed partial class SelectionSession : IDisposable
 {
     private OverlayWindow[] windows;
+    internal CommandKeyState CommandKeys { get; } = new();
     private readonly PixelRect desktop;
     private readonly TaskCompletionSource<Selection?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private OverlayWindow? pointerOwner;
@@ -88,7 +89,8 @@ internal sealed partial class SelectionSession : IDisposable
         this.targets = targets ?? [];
         recent = history?.ForLayout(frames.Select(frame => frame.Bounds)) ?? [];
         desktop = PixelRect.Enclose(frames.Select(frame => frame.Bounds));
-        windows = frames.Select((frame, index) => new OverlayWindow(frame.Bounds, images[index], this.memory, this.preferences)).ToArray();
+        windows = frames.Select((frame, index) =>
+            new OverlayWindow(frame.Bounds, images[index], this.memory, this.preferences, CommandKeys)).ToArray();
         foreach (OverlayWindow window in windows)
         {
             if (entries.Count > 0) window.EnableHistory();
@@ -151,7 +153,7 @@ internal sealed partial class SelectionSession : IDisposable
         }
         revision++;
         var owner = windows.FirstOrDefault(w => w.IsActive) ?? windows[0];
-        var dialog = new HistoryReplay(entries) { Owner = owner };
+        var dialog = new HistoryReplay(entries, CommandKeys) { Owner = owner };
         viewer = dialog;
         try
         {

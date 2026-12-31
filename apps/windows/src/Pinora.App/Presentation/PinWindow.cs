@@ -18,6 +18,7 @@ internal sealed partial class PinWindow : Window
     private readonly Image image = new() { Stretch = Stretch.Uniform, Cursor = Cursors.SizeAll };
     private readonly System.Windows.Shapes.Rectangle frame = new();
     private readonly ScrollViewer viewport = new();
+    private readonly CommandKeyState commandKeys = new();
     private BitmapSource original;
     private readonly CancellationTokenSource lifetime = new();
     private PinAppearance appearance;
@@ -33,6 +34,7 @@ internal sealed partial class PinWindow : Window
         string? text = null, PixelColor? color = null, int number = 1)
     {
         this.manager = manager;
+        commandKeys.Attach(this);
         IsVisibleChanged += (_, _) =>
         {
             if (editing == null) return;
@@ -154,6 +156,7 @@ internal sealed partial class PinWindow : Window
             FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
             FontSize = 14, Padding = new Thickness(4), UseLayoutRounding = true
         };
+        commandKeys.Attach(menu);
         menu.SetResourceReference(BackgroundProperty, "Surface");
         menu.SetResourceReference(ForegroundProperty, "Ink");
         menu.SetResourceReference(BorderBrushProperty, "Outline");
@@ -292,12 +295,13 @@ internal sealed partial class PinWindow : Window
     {
         var key = ShortcutKeys.EventKey(e);
         if (editing != null) { editing.PinKey(sender, e); return; }
+        bool repeat = commandKeys.IsRepeat(e);
         var modifiers = Keyboard.Modifiers;
         if (modifiers != ModifierKeys.None &&
             !(modifiers == ModifierKeys.Control && key is Key.C or Key.S) &&
             !(modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.S) &&
             !(modifiers == ModifierKeys.Shift && key is Key.R or Key.OemPlus)) return;
-        if (e.IsRepeat && key is Key.S or Key.C or Key.M or Key.E or Key.Escape or Key.F3) return;
+        if (repeat && key is Key.S or Key.C or Key.M or Key.E or Key.Escape or Key.F3) return;
         if (key == Key.S && Keyboard.Modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
             Send(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? CaptureAction.QuickSave : CaptureAction.Save);
         else if (key == Key.E && Keyboard.Modifiers == ModifierKeys.None)

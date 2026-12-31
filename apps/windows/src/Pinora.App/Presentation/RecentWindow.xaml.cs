@@ -15,6 +15,7 @@ namespace Pinora.App.Presentation;
 internal partial class RecentWindow : Window
 {
     private readonly RecentImages recent;
+    private readonly CommandKeyState commandKeys = new();
     private readonly AutoHistory? automatic;
     private bool changingStorage;
     private readonly CancellationTokenSource lifetime = new();
@@ -27,6 +28,7 @@ internal partial class RecentWindow : Window
     internal RecentWindow(RecentImages recent, Func<RecentImage[], bool>? canPin = null, AutoHistory? automatic = null)
     {
         this.recent = recent;
+        commandKeys.Attach(this);
         this.automatic = automatic;
         Closing += (_, e) => { if (changingStorage && !Dispatcher.HasShutdownStarted) e.Cancel = true; };
         this.canPin = canPin ?? (_ => true);
@@ -282,7 +284,14 @@ internal partial class RecentWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        bool repeat = commandKeys.IsRepeat(e);
         if (!Panel.IsEnabled) return;
+        if (e.Key is Key.Enter or Key.Space && Keyboard.FocusedElement is Button &&
+            (repeat || Keyboard.Modifiers != ModifierKeys.None))
+        {
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
         {
             Query.Focus();
@@ -293,7 +302,7 @@ internal partial class RecentWindow : Window
             Query.Clear();
             List.Focus();
         }
-        else if (!List.IsKeyboardFocusWithin || e.IsRepeat)
+        else if (!List.IsKeyboardFocusWithin || repeat)
             return;
         else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F2 && EntryName.IsEnabled)
         {

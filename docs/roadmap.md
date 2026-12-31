@@ -6,7 +6,7 @@
 
 ## Windows 0.9.1 · 维护候选
 
-RC.4 修复[历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)误触发快存、复制或贴图的问题，包含 RC.3 的[重做丢弃标注修改 H1–H4](../specs/features/windows-annotation-redo.md)、RC.2 的[色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)和 RC.1 的[标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)。新包的 Windows 11 交互、安装、升级与回退待验。0.9.0 仍是公开正式版。
+RC.5 修复[先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)问题，保留此前的兼容修复。RC.4 修复[历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)误触发快存、复制或贴图的问题，包含 RC.3 的[重做丢弃标注修改 H1–H4](../specs/features/windows-annotation-redo.md)、RC.2 的[色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)和 RC.1 的[标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)。新包的 Windows 11 交互、安装、升级与回退待验。0.9.0 仍是公开正式版。
 
 ## Windows 0.9.0 · 正式版
 

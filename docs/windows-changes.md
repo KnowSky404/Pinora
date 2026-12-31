@@ -1,5 +1,11 @@
 # Windows 分线变更记录
 
+## main · 0.9.1-rc.5 · 维护候选，未发布
+
+- [先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md) 修复普通截图和标注中按键未完全松开导致的意外复制、保存、贴图或删除。进出历史图片回放、关闭尺寸精调和切换菜单时同样有效。避免在贴图菜单里误复制原文。最近图片中的 Shift+Delete 也不会因先松开 Shift 而移除当前项。旧版请先松开字母键或删除键，再松开修饰键。
+- 包含 [#338](https://github.com/KnowSky404/Pinora/pull/338) 的历史图片回放修复及此前三个维护补丁。RC.4 对应 `c9c8c33455835de5ae8987ff2210bcf5fce3cc66`，[CI 52962687985 / 1](https://github.com/KnowSky404/Pinora/actions/runs/52962687985) 清单 SHA-256 为 `f1fa61126075cea36af6ecba69b1b8b0cf7274197a9e34dc9284b0cf90ef4f67`。
+- 本轮继续使用 0.9.1 PATCH。安装身份、文件和设置格式不变。只验收本次合入 main 后的新包。
+
 ## main · 0.9.1-rc.4 · 维护候选，未发布
 
 - [历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md) 修复 Ctrl+Q 或 Shift+Q 误快存历史图片、Ctrl+P 误贴图的问题。Ctrl+T 现在与按钮提示一致。使用旧版时请先按 Esc 离开回放再按其他组合键。

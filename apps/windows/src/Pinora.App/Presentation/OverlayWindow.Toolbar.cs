@@ -70,6 +70,8 @@ internal sealed partial class OverlayWindow
             button.Content = CommandIcon.DrawingSymbol(command.Id);
             captureActions.Add(command.Id, button);
         }
+        commandKeys.Attach(MoreMenu);
+        commandKeys.Attach(LoupeMenu);
         MoreMenu.PreviewKeyDown += MenuKeyDown;
         LoupeMenu.PreviewKeyDown += MenuKeyDown;
         ConfigureMenu(LoupeMenu, "CaptureMagnifierMenu", Ui.LoupeOptions);
@@ -183,8 +185,6 @@ internal sealed partial class OverlayWindow
             e.Handled = true;
             if (Keyboard.Modifiers == ModifierKeys.None) CaptureEscape(e.IsRepeat);
         }
-        else if ((e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None) && e.Key is Key.Enter or Key.Space)
-            e.Handled = true;
     }
 
     internal void CaptureEscape(bool repeat)
