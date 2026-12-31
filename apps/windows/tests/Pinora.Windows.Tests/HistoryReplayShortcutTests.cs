@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.Core;
@@ -16,7 +18,11 @@ public sealed class HistoryReplayShortcutTests
     private static Task Replay(Action<HistoryReplay> check) => StaThread.Run(() =>
     {
         var first = new Whiteboard(60, 40, true).Create();
-        var older = new Whiteboard(120, 80, false).Create();
+        var pixels = new byte[120 * 80 * 4];
+        new Random(27).NextBytes(pixels);
+        for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+        var older = BitmapSource.Create(120, 80, 96, 96, PixelFormats.Bgra32, null, pixels, 120 * 4);
+        older.Freeze();
         // No controller observes Choice, so even a failing case cannot output an image.
         var viewer = new HistoryReplay([new(first, DateTime.Now), new(older, DateTime.Now)])
             { Width = 540, Height = 360, Focusable = true };
@@ -116,9 +122,12 @@ public sealed class HistoryReplayShortcutTests
     [Fact]
     public Task ControlTUsesTheAdvertisedPinCommand() => Replay(viewer =>
     {
+        Assert.True(Press(viewer, Key.PageUp));
+        viewer.Select(new(20, 14), new(9, 4));
         Assert.True(Press(viewer, Key.T, ModifierKeys.Control));
         Assert.Equal(CaptureAction.Pin, viewer.Choice);
         Assert.False(viewer.IsVisible);
+        CheckCrop(viewer);
     });
 
     [Theory]
@@ -140,12 +149,21 @@ public sealed class HistoryReplayShortcutTests
         Assert.True(Press(viewer, key, modifiers));
         Assert.Equal(action, viewer.Choice?.ToString());
         Assert.False(viewer.IsVisible);
-        Assert.Equal(new PixelRect(9, 4, 12, 11), viewer.Area);
-        var crop = HistoryReplay.Crop(viewer.SourceImage, viewer.Area);
-        var pixel = new byte[4];
-        crop.CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 4, 0);
-        Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
+        CheckCrop(viewer);
     });
+
+    private static void CheckCrop(HistoryReplay viewer)
+    {
+        Assert.Equal(1, viewer.Index);
+        Assert.Equal(new PixelRect(9, 4, 12, 11), viewer.Area);
+        var expected = new byte[12 * 11 * 4];
+        viewer.SourceImage.CopyPixels(new Int32Rect(9, 4, 12, 11), expected, 12 * 4, 0);
+        var crop = HistoryReplay.Crop(viewer.SourceImage, viewer.Area);
+        Assert.Equal((12, 11), (crop.PixelWidth, crop.PixelHeight));
+        var actual = new byte[expected.Length];
+        crop.CopyPixels(actual, 12 * 4, 0);
+        Assert.Equal(expected, actual);
+    }
 
     [Fact]
     public Task NavigationResetAndReturnOnlyAcceptTheirOwnModifiers() => Replay(viewer =>
