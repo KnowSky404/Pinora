@@ -6,6 +6,8 @@
 
 ## Windows 0.9.1 · 维护候选
 
+RC.6 修复[输入框返回与遮盖保护 EF1–EF5](../specs/features/windows-field-escape.md)。在导出参数和绘图颜色输入框按 Esc，先回到画布，避免误放弃遮盖。保留以下维护补丁。
+
 RC.5 修复[先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)问题，保留此前的兼容修复。RC.4 修复[历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)误触发快存、复制或贴图的问题，包含 RC.3 的[重做丢弃标注修改 H1–H4](../specs/features/windows-annotation-redo.md)、RC.2 的[色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)和 RC.1 的[标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)。新包的 Windows 11 交互、安装、升级与回退待验。0.9.0 仍是公开正式版。
 
 ## Windows 0.9.0 · 正式版
