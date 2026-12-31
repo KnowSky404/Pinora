@@ -49,6 +49,7 @@ public sealed class CaptureGuideTests
                 Press(toggle, Key.Enter);
                 window.UpdateLayout();
                 Assert.True(guide.IsExpanded && window.SelectionKeys.IsVisible && window.CanvasKeys.IsVisible);
+                Assert.False(window.GuideWarning.IsVisible);
                 Assert.False(window.Unsaved.IsVisible);
 
                 var active = window.SelectionKeys.Items.Cast<PreferencesWindow.GuideRow>().ToArray();
@@ -93,6 +94,32 @@ public sealed class CaptureGuideTests
             }
             finally { window.Close(); }
         });
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public Task OnlyMatchingSavedGlobalKeysAreFlagged(string language) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var saved = new CapturePreferences(null, CustomShortcut: "Control+KeyA", PinBinding: "Ctrl+KeyC");
+        var window = new PreferencesWindow(saved, _ => Assert.Fail());
+        try
+        {
+            window.Show();
+            window.CaptureGuide.IsExpanded = true;
+            window.UpdateLayout();
+            Assert.True(window.GuideWarning.IsVisible);
+            Assert.Contains("Ctrl+A", window.GuideWarning.Text);
+            Assert.Contains("Ctrl+C", window.GuideWarning.Text);
+            Assert.Contains(Ui.Chinese ? "全局" : "global", window.GuideWarning.Text);
+            Assert.DoesNotContain("Ctrl+T", window.GuideWarning.Text);
+            Assert.False(window.Unsaved.IsVisible);
+            window.Defaults.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(window.Unsaved.IsVisible);
+            Assert.Contains("Ctrl+C", window.GuideWarning.Text);
+        }
+        finally { window.Close(); }
+    });
 
     private static void Press(UIElement element, Key key)
     {
