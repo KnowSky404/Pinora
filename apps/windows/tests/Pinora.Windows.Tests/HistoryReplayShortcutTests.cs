@@ -36,24 +36,29 @@ public sealed class HistoryReplayShortcutTests
     [DllImport("user32.dll")]
     private static extern bool SetKeyboardState(byte[] state);
 
-    private static bool Press(UIElement target, Key key, ModifierKeys modifiers = ModifierKeys.None)
+    private static bool Press(UIElement target, Key key, ModifierKeys modifiers = ModifierKeys.None) =>
+        Send(target, key, modifiers).Handled;
+
+    private static KeyEventArgs Send(UIElement target, Key key, ModifierKeys modifiers, RoutedEvent? phase = null)
     {
         Assert.Same(target, Keyboard.FocusedElement);
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key)
-            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            { RoutedEvent = phase ?? Keyboard.PreviewKeyDownEvent, Source = target };
         var original = new byte[256];
         Assert.True(GetKeyboardState(original));
         var keys = new byte[256];
         if (modifiers.HasFlag(ModifierKeys.Control)) keys[0x11] = keys[0xa2] = 0x80;
         if (modifiers.HasFlag(ModifierKeys.Shift)) keys[0x10] = keys[0xa0] = 0x80;
+        if (phase == Keyboard.PreviewKeyDownEvent) keys[KeyInterop.VirtualKeyFromKey(key)] = 0x80;
         try
         {
             Assert.True(SetKeyboardState(keys));
             Assert.Equal(modifiers, Keyboard.Modifiers);
-            target.RaiseEvent(args);
+            if (phase == null) target.RaiseEvent(args);
+            else InputManager.Current.ProcessInput(args);
         }
         finally { Assert.True(SetKeyboardState(original)); }
-        return args.Handled;
+        return args;
     }
 
     private static Button FocusQuickSave(HistoryReplay viewer)
@@ -68,6 +73,7 @@ public sealed class HistoryReplayShortcutTests
     [InlineData(Key.Q, ModifierKeys.Control, true)]
     [InlineData(Key.Q, ModifierKeys.Control, false)]
     [InlineData(Key.Q, ModifierKeys.Shift, false)]
+    [InlineData(Key.T, ModifierKeys.None, false)]
     [InlineData(Key.P, ModifierKeys.Control, false)]
     [InlineData(Key.O, ModifierKeys.Control, false)]
     [InlineData(Key.E, ModifierKeys.Control, false)]
@@ -77,11 +83,14 @@ public sealed class HistoryReplayShortcutTests
     [InlineData(Key.C, ModifierKeys.Control | ModifierKeys.Shift, false)]
     [InlineData(Key.Enter, ModifierKeys.Control, false)]
     [InlineData(Key.Enter, ModifierKeys.Shift, false)]
+    [InlineData(Key.Space, ModifierKeys.Control, false)]
+    [InlineData(Key.Space, ModifierKeys.Shift, false)]
     public Task UnexpectedChordsKeepTheImageAndCrop(Key key, ModifierKeys modifiers, bool whole) => Replay(viewer =>
     {
         var source = viewer.SourceImage;
         if (!whole) viewer.Select(new(20, 14), new(9, 4));
-        Press(viewer, key, modifiers);
+        bool handled = Press(viewer, key, modifiers);
+        if (key is Key.Enter or Key.Space) Assert.True(handled);
         Assert.Null(viewer.Choice);
         Assert.True(viewer.IsVisible);
         Assert.Same(source, viewer.SourceImage);
@@ -110,5 +119,113 @@ public sealed class HistoryReplayShortcutTests
         Assert.True(Press(viewer, Key.T, ModifierKeys.Control));
         Assert.Equal(CaptureAction.Pin, viewer.Choice);
         Assert.False(viewer.IsVisible);
+    });
+
+    [Theory]
+    [InlineData(Key.Enter, ModifierKeys.None, nameof(CaptureAction.Copy))]
+    [InlineData(Key.C, ModifierKeys.None, nameof(CaptureAction.Copy))]
+    [InlineData(Key.C, ModifierKeys.Control, nameof(CaptureAction.Copy))]
+    [InlineData(Key.E, ModifierKeys.None, nameof(CaptureAction.Edit))]
+    [InlineData(Key.O, ModifierKeys.None, nameof(CaptureAction.Ocr))]
+    [InlineData(Key.B, ModifierKeys.None, nameof(CaptureAction.Scan))]
+    [InlineData(Key.Q, ModifierKeys.None, nameof(CaptureAction.QuickSave))]
+    [InlineData(Key.S, ModifierKeys.Control | ModifierKeys.Shift, nameof(CaptureAction.QuickSave))]
+    [InlineData(Key.S, ModifierKeys.None, nameof(CaptureAction.Save))]
+    [InlineData(Key.S, ModifierKeys.Control, nameof(CaptureAction.Save))]
+    [InlineData(Key.P, ModifierKeys.None, nameof(CaptureAction.Pin))]
+    public Task SupportedCommandsUseTheDisplayedCrop(Key key, ModifierKeys modifiers, string action) => Replay(viewer =>
+    {
+        Assert.True(Press(viewer, Key.PageUp));
+        viewer.Select(new(20, 14), new(9, 4));
+        Assert.True(Press(viewer, key, modifiers));
+        Assert.Equal(action, viewer.Choice?.ToString());
+        Assert.False(viewer.IsVisible);
+        Assert.Equal(new PixelRect(9, 4, 12, 11), viewer.Area);
+        var crop = HistoryReplay.Crop(viewer.SourceImage, viewer.Area);
+        var pixel = new byte[4];
+        crop.CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
+    });
+
+    [Fact]
+    public Task NavigationResetAndReturnOnlyAcceptTheirOwnModifiers() => Replay(viewer =>
+    {
+        viewer.Select(new(20, 14), new(9, 4));
+        Press(viewer, Key.PageUp, ModifierKeys.Control);
+        Press(viewer, Key.OemComma, ModifierKeys.Shift);
+        Press(viewer, Key.A);
+        Press(viewer, Key.Escape, ModifierKeys.Shift);
+        Assert.True(viewer.IsVisible);
+        Assert.Equal(0, viewer.Index);
+        Assert.Equal(new PixelRect(9, 4, 12, 11), viewer.Area);
+        Assert.True(Press(viewer, Key.A, ModifierKeys.Control));
+        Assert.Equal(new PixelRect(0, 0, 60, 40), viewer.Area);
+        Assert.True(Press(viewer, Key.PageUp));
+        Assert.Equal(1, viewer.Index);
+        Assert.True(Press(viewer, Key.PageDown));
+        Assert.Equal(0, viewer.Index);
+        Assert.True(Press(viewer, Key.OemComma));
+        Assert.Equal(1, viewer.Index);
+        Assert.True(Press(viewer, Key.OemPeriod));
+        Assert.Equal(0, viewer.Index);
+        Assert.True(Press(viewer, Key.Escape));
+        Assert.False(viewer.IsVisible);
+        Assert.Null(viewer.Choice);
+    });
+
+    [Theory]
+    [InlineData(Key.Enter)]
+    [InlineData(Key.Space)]
+    public Task ReleasingControlWhileHoldingActivationCannotTriggerTheButton(Key key) => Replay(viewer =>
+    {
+        var button = FocusQuickSave(viewer);
+        var first = Send(button, key, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+        Assert.True(first.Handled);
+        Assert.False(first.IsRepeat);
+        var held = Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+        Assert.True(held.IsRepeat && held.Handled);
+        Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+        Assert.Null(viewer.Choice);
+        Assert.True(viewer.IsVisible);
+
+        Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+        if (viewer.IsVisible) Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+        Assert.Equal(CaptureAction.QuickSave, viewer.Choice);
+        Assert.False(viewer.IsVisible);
+    });
+
+    [Fact]
+    public Task NavigationAndInputMethodKeysStayWithWpf() => Replay(viewer =>
+    {
+        var button = FocusQuickSave(viewer);
+        Assert.False(Press(button, Key.Tab));
+        Assert.False(Press(button, Key.Tab, ModifierKeys.Shift));
+        Assert.False(Press(button, Key.System));
+        Assert.False(Press(button, Key.ImeProcessed));
+        Assert.False(Press(button, Key.DeadCharProcessed));
+        Assert.True(viewer.IsVisible);
+        Assert.Null(viewer.Choice);
+    });
+
+    [Fact]
+    public Task DragKeepsTheCropAndBlocksButtonAndHotkeyOutput() => Replay(viewer =>
+    {
+        var box = Assert.Single(((DockPanel)viewer.Content).Children.OfType<Viewbox>());
+        var view = Assert.Single(((Canvas)box.Child).Children.OfType<Image>());
+        var button = FocusQuickSave(viewer);
+        Assert.True(view.CaptureMouse());
+        try
+        {
+            viewer.Select(new(20, 14), new(9, 4));
+            Assert.True(Press(button, Key.Q));
+            Assert.True(Press(button, Key.C, ModifierKeys.Control));
+            Assert.True(Press(button, Key.Enter));
+            Assert.True(Press(button, Key.Space));
+            Assert.True(view.IsMouseCaptured);
+            Assert.True(viewer.IsVisible);
+            Assert.Null(viewer.Choice);
+            Assert.Equal(new PixelRect(9, 4, 12, 11), viewer.Area);
+        }
+        finally { view.ReleaseMouseCapture(); }
     });
 }
