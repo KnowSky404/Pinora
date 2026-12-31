@@ -2,7 +2,7 @@
 
 ## 历史图片回放按键
 
-[历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md) 的 Windows 11 真机验收待测。开启临时会话，只使用两张不同尺寸的合成图，快存指向空目录。截图时按 Page Up 回放。默认整图和反向拖选后，试 Ctrl+Q、Shift+Q、Ctrl+P、Shift+C、Ctrl+Shift+C 和带修饰键的 Enter、空格。检查仍是同一选区，无新增文件、贴图或复制。按住 Ctrl+Q、Ctrl+P、Ctrl+Enter 或 Ctrl+空格时先松 Ctrl，长按不得产生动作。完全松开后再按一次，应恢复正常。分别按 Ctrl+T、Ctrl+C、Ctrl+S、Ctrl+Shift+S 核对选中范围和单次输出。另验拖选、按钮焦点、长按、输入法、翻页、Ctrl+A 和 Esc 回到冻结画面。
+[历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md) 的 Windows 11 真机验收待测。开启临时会话，只使用两张不同尺寸的合成图，快存指向空目录。截图时按 Page Up 回放。默认整图和反向拖选后，试 Ctrl+Q、Shift+Q、Ctrl+P、Shift+C、Ctrl+Shift+C 和带修饰键的 Enter、空格。检查仍是同一选区，无新增文件、贴图或复制。按住 Ctrl+Q、Ctrl+P、Ctrl+Enter 或 Ctrl+空格时先松 Ctrl，长按不得产生动作。完全松开后再按一次，应恢复正常。分别按 Ctrl+T、Ctrl+C、Ctrl+S、Ctrl+Shift+S 核对选中范围和单次输出。另验拖选、按钮焦点、长按、输入法组字、有死键布局的重音组合、翻页、Ctrl+A 和 Esc 回到冻结画面。
 
 ## 重做与待应用标注
 

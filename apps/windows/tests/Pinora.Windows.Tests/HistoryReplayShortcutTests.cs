@@ -246,7 +246,9 @@ public sealed class HistoryReplayShortcutTests
         Assert.False(Press(button, Key.Tab, ModifierKeys.Shift));
         Assert.False(Press(button, Key.System));
         Assert.False(Press(button, Key.ImeProcessed));
-        Assert.False(Press(button, Key.DeadCharProcessed));
+        // DeadCharProcessed is marked by WPF after construction. A physical
+        // accent key and translated dead-key sequences also need layout tests.
+        Assert.False(Press(button, Key.OemQuotes));
         Assert.True(viewer.IsVisible);
         Assert.Null(viewer.Choice);
     });
