@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -261,7 +262,7 @@ public sealed class ToolbarVisualTests
     public Task StartCaptureAndItsDisclosureFitBeforeScrolling(string language, int delay) => StaThread.Run(() =>
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
-        var window = new PreferencesWindow(new(DelaySeconds: delay), _ => Assert.Fail(),
+        var window = new PreferencesWindow(new(DelaySeconds: delay), _ => Assert.Fail(), _ => LoginStartupState.Off,
             startCapture: () => Assert.Fail(), remoteSlots: new RemoteSettingsDraftTests.MemorySlots())
         {
             Width = 540, Height = 360
@@ -301,7 +302,7 @@ public sealed class ToolbarVisualTests
         bool preview = ShellIdentity.Preview;
         bool zh = language == "zh-CN";
         int requests = 0;
-        var window = new PreferencesWindow(new(), _ => Assert.Fail(), startCapture: () => Assert.Fail(),
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), _ => LoginStartupState.Off, startCapture: () => Assert.Fail(),
             checkRelease: (_, _, _, _) =>
             {
                 requests++;
@@ -344,6 +345,13 @@ public sealed class ToolbarVisualTests
             var shortcutTitle = Assert.Single(Labels(window.PageScroll), item => item.IsVisible && item.Text == Pinora.App.Ui.GlobalShortcut);
             Assert.Same(window.Resources["Ink"], shortcutTitle.Foreground);
             SaveSample(content, $"settings-{language}-{width}", dark, 1.25);
+            Assert.Equal(zh ? "开始截图" : "Start capture",
+                UIElementAutomationPeer.CreatePeerForElement(window.CaptureNow).GetName());
+            Assert.Equal(window.CaptureScope.Text, AutomationProperties.GetHelpText(window.CaptureNow));
+            Assert.Equal(0, window.PageScroll.HorizontalOffset);
+            Assert.Equal(0, window.PageScroll.VerticalOffset);
+            Assert.True(window.CaptureScope.TranslatePoint(new(0, window.CaptureScope.ActualHeight),
+                window.PageScroll).Y <= window.PageScroll.ViewportHeight + 1);
             foreach (var button in new[] { window.CaptureNow, window.SaveButton })
             {
                 var face = Assert.IsType<Border>(button.Template.FindName("Face", button));
