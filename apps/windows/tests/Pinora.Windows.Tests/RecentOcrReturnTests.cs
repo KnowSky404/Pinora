@@ -28,10 +28,11 @@ public sealed class RecentOcrReturnTests
         }
     }
 
-    private static CaptureController Controller(PinWindows pins, List<Read> reads)
+    private static CaptureController Controller(PinWindows pins, List<Read> reads,
+        AutoHistory? cache = null, Action<string>? notice = null)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-        return new CaptureController(pins, (_, error) => throw error)
+        return new CaptureController(pins, (_, error) => throw error, notice, cache: cache)
         {
             CreateOcr = (image, scan, translate) =>
             {
@@ -230,6 +231,52 @@ public sealed class RecentOcrReturnTests
             });
             Assert.Equal(mode != "stop", pin.IsVisible);
             Assert.Equal(mode != "stop", controller.Recent.Enabled);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
+    public Task TrayExitWaitsForTheRealGallerySessionToEnd() => StaThread.Run(() =>
+    {
+        // An empty, unique test slot keeps startup independent from the user's history.
+        var cache = new AutoHistory(new WindowsSecret("gallery exit test", new Uri($"https://example.invalid/{Guid.NewGuid():N}")));
+        Assert.Null(cache.Open(default));
+        var pins = new PinWindows();
+        var reads = new List<Read>();
+        var notices = new List<string>();
+        var controller = Controller(pins, reads, cache, notices.Add);
+        var image = new Whiteboard(120, 80, false).Create();
+        controller.Recent.Configure(true, 1);
+        Assert.True(controller.Recent.Remember(image));
+        var pin = pins.Add(image, NativeDesktop.CursorPosition());
+        bool CanExit()
+        {
+            var exit = controller.PrepareExit(() => throw new InvalidOperationException());
+            Assert.True(exit.IsCompletedSuccessfully);
+            return exit.GetAwaiter().GetResult();
+        }
+        try
+        {
+            Visit<RecentWindow>(controller, controller.ShowRecent, gallery =>
+            {
+                Visit<OcrWindow>(controller, () => Click(gallery.Ocr), reader =>
+                {
+                    Assert.True(controller.IsBusy);
+                    Assert.False(CanExit());
+                    Assert.Single(notices);
+                    Assert.True(gallery.IsVisible && reader.IsVisible);
+                    Assert.False(pin.IsVisible);
+                    Assert.Single(reads).Complete("local text");
+                    controller.Cancel();
+                    Assert.False(reader.IsVisible);
+                });
+                Assert.False(gallery.IsVisible);
+            });
+            Assert.False(controller.IsBusy);
+            Assert.True(pin.IsVisible);
+            Assert.Same(image, Assert.Single(controller.Recent.Entries).Image);
+            Assert.True(CanExit());
+            Assert.Single(notices);
         }
         finally { pins.CloseAll(); }
     });
