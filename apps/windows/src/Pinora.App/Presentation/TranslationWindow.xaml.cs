@@ -1,9 +1,10 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Text;
-using System.Windows.Controls;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using Pinora.App.Workflows;
 
 namespace Pinora.App.Presentation;
@@ -19,7 +20,9 @@ internal partial class TranslationWindow : Window
 {
     private readonly TranslationOptions settings;
     private CancellationTokenSource? current;
+    private string? sending;
     private bool closed;
+    internal Action<string> CopyText { get; init; } = Clipboard.SetText;
 
     public TranslationWindow(TranslationOptions settings, string text)
     {
@@ -75,17 +78,24 @@ internal partial class TranslationWindow : Window
 
     private void InvalidateTranslation()
     {
+        current?.Cancel();
         Result.Clear();
+        ResultLabel.Content = Ui.Translation;
         Copy.IsEnabled = false;
         Status.Text = Ui.ReviewTheTextAndLocalDestination;
     }
 
-    private void RemoteClick(object sender, RoutedEventArgs e) =>
-        new RemoteWindow(null, Input.Text, TargetLanguage.SelectedIndex) { Owner = this }.ShowDialog();
-
-    private async void SendClick(object sender, RoutedEventArgs e)
+    private void RemoteClick(object sender, RoutedEventArgs e)
     {
-        if (current != null || closed)
+        if (closed || !Remote.IsEnabled) return;
+        new RemoteWindow(null, Input.Text, TargetLanguage.SelectedIndex) { Owner = this }.ShowDialog();
+    }
+
+    private async void SendClick(object sender, RoutedEventArgs e) => await SendAsync();
+
+    internal async Task SendAsync(Func<CancellationToken, Task<string>>? translate = null)
+    {
+        if (current != null || closed || !Send.IsEnabled)
             return;
         if (!int.TryParse(Port.Text, out int port) || port is < 1 or > 65535 ||
             TargetLanguage.SelectedItem is not string target || string.IsNullOrWhiteSpace(Model.Text))
@@ -96,21 +106,29 @@ internal partial class TranslationWindow : Window
 
         using var source = new CancellationTokenSource();
         current = source;
-        InvalidateTranslation();
+        if (Result.Text.Length > 0)
+            ResultLabel.Content = Ui.Chinese ? "上次译文" : "Previous translation";
+        Result.IsEnabled = Copy.IsEnabled = false;
         Options.IsEnabled = Remote.IsEnabled = Send.IsEnabled = false;
         Input.IsReadOnly = Cancel.IsEnabled = true;
-        Status.Text = (Ui.Chinese ? $"正在发送文字至 127.0.0.1:{port}…" : $"Sending text to 127.0.0.1:{port}…");
+        Status.Text = sending = Ui.Chinese ? $"正在发送文字至 127.0.0.1:{port}…" : $"Sending text to 127.0.0.1:{port}…";
         try
         {
             string model = Model.Text.Trim(), input = Input.Text;
-            string translated = await RequestDeadline.Run(token =>
-                ModelClient.Translate(port, model, input, target, token), source.Token, RequestDeadline.Model);
+            string translated = await RequestDeadline.Run(translate ?? (token =>
+                ModelClient.Translate(port, model, input, target, token)), source.Token, RequestDeadline.Model);
             source.Token.ThrowIfCancellationRequested();
-            settings.Model = Model.Text.Trim();
+            if (string.IsNullOrWhiteSpace(translated))
+            {
+                Status.Text = Ui.TranslationFailedCheckTheLocalModel;
+                return;
+            }
+            settings.Model = model;
             settings.Port = port;
             settings.Target = TargetLanguage.SelectedIndex;
             Result.Text = translated;
-            Copy.IsEnabled = true;
+            Result.Select(0, 0);
+            ResultLabel.Content = Ui.Translation;
             Status.Text = Ui.TranslationComplete;
         }
         catch (Exception error) when (error is OperationCanceledException or TimeoutException)
@@ -131,10 +149,13 @@ internal partial class TranslationWindow : Window
         finally
         {
             current = null;
+            sending = null;
             if (!closed)
             {
-                Options.IsEnabled = Remote.IsEnabled = Send.IsEnabled = true;
+                Result.IsEnabled = Options.IsEnabled = Remote.IsEnabled = true;
+                Copy.IsEnabled = Result.Text.Length > 0;
                 Input.IsReadOnly = Cancel.IsEnabled = false;
+                UpdateSource();
             }
         }
     }
@@ -143,14 +164,17 @@ internal partial class TranslationWindow : Window
 
     private void CopyClick(object sender, RoutedEventArgs e)
     {
+        if (closed || sender is not Button { IsEnabled: true }) return;
+        string feedback;
         try
         {
-            Clipboard.SetText(TextCopy.Value(sender == CopySource ? Input : Result));
-            Status.Text = Ui.Copied;
+            CopyText(TextCopy.Value(sender == CopySource ? Input : Result));
+            feedback = Ui.Copied;
         }
         catch (ExternalException)
         {
-            Status.Text = Ui.ClipboardUnavailableTryAgain;
+            feedback = Ui.ClipboardUnavailableTryAgain;
         }
+        Status.Text = sending == null ? feedback : $"{sending} {feedback}";
     }
 }
