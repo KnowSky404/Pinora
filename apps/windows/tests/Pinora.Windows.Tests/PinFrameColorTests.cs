@@ -169,6 +169,32 @@ public sealed class PinFrameColorTests
             }
         });
 
+    [Fact]
+    public Task HeldMDoesNotEnablePinSamplingWhenControlIsReleased() => StaThread.Run(() =>
+    {
+        var writes = new List<string>();
+        var pins = new PinWindows { CopyText = writes.Add };
+        try
+        {
+            var pin = pins.Add(new Whiteboard(128, 96, false).Create(), NativeDesktop.CursorPosition());
+            PlaceUnderCursor(pin);
+            var target = Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
+            Send(target, Key.LeftCtrl, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+            Send(target, Key.M, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+            Send(target, Key.LeftCtrl, ModifierKeys.None, Keyboard.PreviewKeyUpEvent, Key.M);
+            var held = Send(target, Key.M, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+            Assert.False(held.IsRepeat);
+            Send(target, Key.M, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+            Assert.False(Press(pin, Key.F2));
+            Assert.Empty(writes);
+            Assert.True(Send(target, Key.M, ModifierKeys.None, Keyboard.PreviewKeyDownEvent).Handled);
+            Send(target, Key.M, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+            Assert.True(Press(pin, Key.F2));
+            Assert.Equal("#FFFFFF", Assert.Single(writes));
+        }
+        finally { pins.CloseAll(); }
+    });
+
     [Theory]
     [InlineData(Key.L)]
     [InlineData(Key.D1)]

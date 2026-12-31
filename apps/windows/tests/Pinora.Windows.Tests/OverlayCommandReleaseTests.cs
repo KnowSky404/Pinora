@@ -183,6 +183,39 @@ public sealed class OverlayCommandReleaseTests
             Assert.False(result.IsCompleted);
         });
 
+    [Fact]
+    public Task LoupeMenuIgnoresHeldMButAcceptsAFreshPress() =>
+        Check((session, windows, actions, result) =>
+        {
+            var overlay = windows[0];
+            var strip = Assert.IsType<ToolbarStrip>(Copy(overlay).Parent);
+            var toggle = strip.Children.OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMagnifier");
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var menu = overlay.LoupeMenu;
+            try
+            {
+                overlay.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Assert.True(menu.IsOpen);
+                var item = Assert.IsType<MenuItem>(menu.Items[0]);
+                Assert.True(item.Focus());
+                Down(item, Key.LeftCtrl, ModifierKeys.Control);
+                Down(item, Key.M, ModifierKeys.Control, Key.LeftCtrl);
+                Up(item, Key.LeftCtrl, ModifierKeys.None, Key.M);
+                var held = Down(item, Key.M);
+                Assert.False(held.IsRepeat);
+                Assert.True(held.Handled);
+                Assert.True(menu.IsOpen);
+                Assert.NotNull(session.ProbePoint);
+                Up(item, Key.M);
+                Assert.True(Down(item, Key.M).Handled);
+                Assert.False(menu.IsOpen);
+                Assert.Null(session.ProbePoint);
+                Assert.Empty(actions);
+                Assert.False(result.IsCompleted);
+            }
+            finally { menu.IsOpen = false; }
+        });
+
     [Theory]
     [InlineData(Key.Q, Key.LeftCtrl, nameof(CaptureAction.QuickSave))]
     [InlineData(Key.P, Key.LeftCtrl, nameof(CaptureAction.Pin))]
