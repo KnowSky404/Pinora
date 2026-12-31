@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -66,16 +68,19 @@ public sealed class PolylineHandoffTests
     });
 
     [Theory]
-    [InlineData("one", "zh-CN")]
-    [InlineData("color", "en-US")]
-    [InlineData("limit", "zh-CN")]
-    public Task RejectedSwitchKeepsTheDraftAndExplainsRecovery(string failure, string language) => StaThread.Run(() =>
+    [InlineData("one", "zh-CN", false)]
+    [InlineData("color", "en-US", false)]
+    [InlineData("color", "zh-CN", true)]
+    [InlineData("limit", "zh-CN", false)]
+    public Task RejectedSwitchKeepsTheDraftAndExplainsRecovery(string failure, string language, bool menu) => StaThread.Run(() =>
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
         var editor = new EditorWindow(new Whiteboard(320, 180, false).Create(), (_, _, _) => throw new InvalidOperationException());
         try
         {
             editor.Show();
+            editor.FitToolbar(1000);
+            editor.UpdateLayout();
             var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
             if (failure == "limit")
             {
@@ -91,7 +96,20 @@ public sealed class PolylineHandoffTests
                 Assert.Equal(Visibility.Collapsed, editor.HeaderScroll.Visibility);
             }
             Hover(view);
-            Press(view, Key.V);
+            if (menu)
+            {
+                Click(editor.Commands.Children.OfType<Button>().Single(b =>
+                    AutomationProperties.GetAutomationId(b) == "AnnotationGroup-drawing"));
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                var item = editor.AnnotationMenu.Items.OfType<MenuItem>().Single(i =>
+                    AutomationProperties.GetAutomationId(i) == "AnnotationToolSelectMenuItem");
+                Assert.True(item.Focus());
+                var peer = UIElementAutomationPeer.CreatePeerForElement(item)!;
+                Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
+                StaThread.Until(() => !editor.AnnotationMenu.IsOpen && editor.Status.Text == Ui.InvalidHexColor);
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            }
+            else Press(view, Key.V);
             AssertActive(editor, MarkTool.Polyline);
             Assert.True(editor.Undo.IsEnabled);
             Assert.Equal(failure == "limit", editor.Layer.CanUndo);
