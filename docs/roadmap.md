@@ -33,6 +33,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [另存取消后的提示 C1–C4](../specs/features/windows-save-cancel-hint.md) 取消文件选择后说明原图仍可编辑，提示可用的复制与保存操作。
+
 - Alpha.10 [绘图颜色输入框的 Esc 键 P1–P4](../specs/features/windows-ink-escape.md) 在绘图色值输入框按 Esc 后回到原画布，保留遮盖、输入和折线。
 
 - Alpha.10 [导出输入框的 Esc 键 E1–E4](../specs/features/windows-export-escape.md) 在导出输入框按 Esc 时保留已有遮盖、折线和输入，回到画布后可继续编辑。
