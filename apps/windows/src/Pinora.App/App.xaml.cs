@@ -132,39 +132,17 @@ public partial class PinoraApplication : Application
             () => OpenSettings(), () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideAll()),
             () => ManagePins(p => p.ShowAll()),
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
-            () =>
-            {
-                if (!SettingsActive && importer?.IsBusy != true)
-                    capture?.StartWhiteboard();
-            },
-            clipboard =>
-            {
-                if (!SettingsActive && capture?.IsBusy == false)
-                    importer?.Start(clipboard);
-            },
-            () =>
-            {
-                if (!SettingsActive && importer?.IsBusy != true)
-                    capture?.ShowRecent();
-            },
-            () =>
-            {
-                if (!SettingsActive && importer?.IsBusy != true)
-                    capture?.Translate();
-            },
+            () => capture?.StartWhiteboard(), clipboard => importer?.Start(clipboard),
+            () => capture?.ShowRecent(), () => capture?.Translate(),
             RestorePinInteraction, () => pins?.Remember == true,
             () => ManagePins(p => p.Remember = !p.Remember), () => ManagePins(p => p.Reopen()),
-            () =>
-            {
-                if (!SettingsActive && importer?.IsBusy != true)
-                {
-                    capture?.StartGraphicsCapture();
-                }
-            }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
+            () => capture?.StartGraphicsCapture(), () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
             () => ManagePins(p => p.ManageGroups()), () => OpenSettings(about: true),
-            () => pins?.ClickThroughCount ?? 0, () => capture?.LastQuickSave != null, () => capture?.RevealQuickSave());
+            () => pins?.ClickThroughCount ?? 0, () => capture?.LastQuickSave != null, () => capture?.RevealQuickSave(),
+            () => TrayState);
 
-    private bool SettingsActive => settings is { IsVisible: true, WindowState: not WindowState.Minimized };
+    private bool SettingsActive => TrayAvailability.IsSettingsActive(settings);
+    private TrayAvailability TrayState => new(SettingsActive, capture?.IsBusy == true, importer?.IsBusy == true);
 
     // Removing click-through only changes the HWND flag. It is safe even while the
     // settings dialog is open or capture has temporarily hidden these windows.
@@ -179,7 +157,7 @@ public partial class PinoraApplication : Application
 
     private void ManagePins(Action<PinWindows> action)
     {
-        if (capture!.IsBusy || SettingsActive)
+        if (!TrayState.CanManagePins)
             return;
         try
         {
@@ -218,7 +196,7 @@ public partial class PinoraApplication : Application
 
     private void OpenSettings(bool about = false)
     {
-        if (capture!.IsBusy || importer?.IsBusy == true) return;
+        if (!TrayState.Idle) return;
         if (settings != null)
         {
             if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
