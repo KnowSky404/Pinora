@@ -184,6 +184,14 @@ public partial class EditorWindow
             hint = Ui.Chinese ? "正在输入，Enter 和 Esc 由输入法处理" : "The input method controls Enter and Esc";
         else if (canvasInput is { } draft)
             hint = InputHint(draft.Anchor.Tool);
+        else if (canvas && HasPolylineDraft && Status.Text.Length == 0)
+        {
+            if (points.Count == 1)
+                hint = Ui.Chinese ? "再单击一点继续折线 · Esc 取消" : "Click a second point · Esc to cancel";
+            else
+                hint = Ui.Chinese ? $"{points.Count} 个顶点 · Enter 完成 · Backspace 退点 · Esc 取消"
+                    : $"{points.Count} points · Enter to finish · Backspace to undo a point · Esc to cancel";
+        }
         else if (surface.Selected != null && (canvas || EditText.IsKeyboardFocused))
             hint = Ui.Chinese ? "Enter 应用当前标注 · Esc 取消修改" : "Enter applies this annotation · Esc cancels changes";
         else if (inline && canvas && Tool is MarkTool.Text or MarkTool.Number or MarkTool.Select)

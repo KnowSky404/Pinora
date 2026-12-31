@@ -198,7 +198,8 @@ public partial class EditorWindow : Window
         MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
         MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
         MarkTool.AreaBrush => Ui.DrawAClosedAreaToFill,
-        MarkTool.Polyline => Ui.Chinese ? "单击添加顶点，双击或回车完成，退格撤回，Esc 取消" : "Click vertices, double-click or Enter to finish, Backspace to undo, Esc to cancel",
+        MarkTool.Polyline => Ui.Chinese ? "单击添加顶点，双击、按 Enter 或切换工具完成。Esc 取消。"
+            : "Click to add points. Double-click, press Enter or switch tools to finish. Esc cancels.",
         MarkTool.Number => Ui.PlaceStep,
         MarkTool.Blur or MarkTool.Mosaic => Ui.DragToApplyForSensitiveData,
         MarkTool.Redact => Ui.DragToCoverPixelsWithSolid,
@@ -325,12 +326,13 @@ public partial class EditorWindow : Window
     {
         if (!finish && points.Count >= 512)
         {
-            Status.Text = Ui.Chinese ? "已达 512 个顶点，请按 Enter 完成。" : "512 vertices reached. Press Enter to finish.";
+            ShowPathStatus(Ui.Chinese ? "已达 512 个顶点，请按 Enter 完成。" : "512 vertices reached. Press Enter to finish.");
             return;
         }
         if (points.Count == 0 || (points[^1] != point && !finish))
             points.Add(point);
         UpdateHistoryButtons();
+        ShowPathStatus();
         if (finish) FinishPath();
         else Preview();
     }
@@ -338,7 +340,18 @@ public partial class EditorWindow : Window
     private void RemoveVertex()
     {
         if (points.Count <= 1) ResetPreview();
-        else { points.RemoveAt(points.Count - 1); Preview(); }
+        else
+        {
+            points.RemoveAt(points.Count - 1);
+            ShowPathStatus();
+            Preview();
+        }
+    }
+
+    private void ShowPathStatus(string message = "")
+    {
+        Status.Text = !inline && !HasPolylineDraft ? ToolHint(Tool) : message;
+        UpdateCompletionHint();
     }
 
     private bool FinishPath()
@@ -351,13 +364,13 @@ public partial class EditorWindow : Window
             if (UseCustomColor.IsChecked == true && !CustomColor.IsValid)
             {
                 ShowDetails(true);
-                Status.Text = Ui.InvalidHexColor;
+                ShowPathStatus(Ui.InvalidHexColor);
                 CustomColor.FocusInput();
                 return false;
             }
             if (points.Count < 2)
             {
-                Status.Text = Ui.Chinese ? "折线需要至少两个顶点。按 Esc 取消。" : "Add a second point or press Esc to cancel.";
+                ShowPathStatus(Ui.Chinese ? "折线需要至少两个顶点。按 Esc 取消。" : "Add a second point or press Esc to cancel.");
                 return false;
             }
             Layer.Add(Tool, surface.Preview!);
@@ -367,7 +380,7 @@ public partial class EditorWindow : Window
         }
         catch (InvalidOperationException error)
         {
-            Status.Text = error.Message + (Ui.Chinese ? " 按 Esc 放弃当前折线。" : " Press Esc to discard the current polyline.");
+            ShowPathStatus(error.Message + (Ui.Chinese ? " 按 Esc 放弃当前折线。" : " Press Esc to discard the current polyline."));
             return false;
         }
     }
@@ -382,8 +395,8 @@ public partial class EditorWindow : Window
         if (Tool == MarkTool.Polyline && points.Count > 0 &&
             (UseCustomColor.IsChecked != true || CustomColor.IsValid))
         {
+            if (Status.Text == Ui.InvalidHexColor) ShowPathStatus();
             Preview();
-            surface.Refresh();
         }
     }
 
@@ -492,7 +505,11 @@ public partial class EditorWindow : Window
         handle = -1;
         surface.Offset = default;
         points.Clear();
-        if (Tool == MarkTool.Polyline) UpdateHistoryButtons();
+        if (Tool == MarkTool.Polyline)
+        {
+            UpdateHistoryButtons();
+            ShowPathStatus();
+        }
         surface.Preview = null;
         surface.Refresh();
     }

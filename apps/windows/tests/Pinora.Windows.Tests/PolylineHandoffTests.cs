@@ -103,6 +103,8 @@ public sealed class PolylineHandoffTests
                 Assert.Contains("Esc", editor.Status.Text);
                 Press(view, Key.Escape);
                 Assert.Null(view.Preview);
+                Assert.DoesNotContain(Ui.AnnotationLimitReachedRemoveAMark, editor.Status.Text);
+                Assert.Empty(editor.CompletionHint.Text);
                 Click(editor.Undo);
                 Assert.True(editor.Layer.CanAdd);
                 editor.ToolButton(MarkTool.Rectangle).IsChecked = true;
@@ -116,11 +118,14 @@ public sealed class PolylineHandoffTests
                 var field = Assert.IsType<TextBox>(Keyboard.FocusedElement);
                 Assert.Equal("#oops", field.SelectedText);
                 editor.CustomColor.Text = "#0177AA";
+                Assert.NotEqual(Ui.InvalidHexColor, editor.Status.Text);
             }
             else
             {
                 Assert.Contains("Esc", editor.Status.Text);
                 foreach (var point in Vertices[1..]) editor.BeginAt(view, point, default, 1);
+                Assert.Empty(editor.Status.Text);
+                Assert.Contains("Enter", editor.CompletionHint.Text);
             }
             editor.ToolButton(MarkTool.Rectangle).IsChecked = true;
             AssertActive(editor, MarkTool.Rectangle);
@@ -156,6 +161,41 @@ public sealed class PolylineHandoffTests
             Assert.Equal(Vertices[..2], editor.Layer.Hit(new(22, 20), 2)!.Points);
             Click(editor.Undo);
             Assert.False(editor.Layer.CanUndo);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public Task GuidanceTracksClicksAndUndoButNeverTheHoverPoint(string language) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var editor = new EditorWindow(new Whiteboard(480, 320, false).Create(), (_, _, _) => throw new InvalidOperationException());
+        try
+        {
+            editor.Show();
+            var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            Draw(editor, view, 1);
+            string first = editor.CompletionHint.Text;
+            Assert.Contains("Esc", first);
+            Assert.DoesNotContain("Enter", first);
+            editor.BeginAt(view, Vertices[1], default, 1);
+            string two = editor.CompletionHint.Text;
+            Assert.Contains("2", two);
+            Assert.Contains("Enter", two);
+            Assert.Contains("Backspace", two);
+            Hover(view);
+            Assert.Equal(two, editor.CompletionHint.Text);
+            editor.BeginAt(view, Vertices[2], default, 1);
+            Assert.Contains("3", editor.CompletionHint.Text);
+            Press(view, Key.Back);
+            Assert.Equal(two, editor.CompletionHint.Text);
+            Click(editor.Undo);
+            Assert.Equal(first, editor.CompletionHint.Text);
+            Press(view, Key.Escape);
+            Assert.Empty(editor.CompletionHint.Text);
+            Assert.False(editor.Layer.CanUndo || editor.Layer.CanRedo);
         }
         finally { editor.Close(); }
     });
@@ -214,7 +254,9 @@ public sealed class PolylineHandoffTests
         editor.FocusDrawing();
         var view = Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement);
         Draw(editor, view);
+        Assert.Contains("Backspace", editor.CompletionHint.Text);
         Press(view, Key.V);
+        Assert.DoesNotContain("Backspace", editor.CompletionHint.Text);
         AssertActive(editor, MarkTool.Select);
         CheckHistory(editor, view);
         Assert.True(editor.IsEnabled);
