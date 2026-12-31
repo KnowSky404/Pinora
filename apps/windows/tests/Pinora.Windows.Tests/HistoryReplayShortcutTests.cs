@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -9,6 +8,7 @@ using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.Core;
 using Xunit;
+using static Pinora.Windows.Tests.CommandKeyInput;
 
 namespace Pinora.Windows.Tests;
 
@@ -36,37 +36,13 @@ public sealed class HistoryReplayShortcutTests
         finally { if (viewer.IsVisible) viewer.Close(); }
     });
 
-    [DllImport("user32.dll")]
-    private static extern bool GetKeyboardState([Out] byte[] state);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetKeyboardState(byte[] state);
-
-    private static bool Press(UIElement target, Key key, ModifierKeys modifiers = ModifierKeys.None) =>
-        Send(target, key, modifiers).Handled;
-
-    private static KeyEventArgs Send(UIElement target, Key key, ModifierKeys modifiers,
-        RoutedEvent? phase = null, Key? stillDown = null)
+    private static bool Press(UIElement target, Key key, ModifierKeys modifiers = ModifierKeys.None)
     {
         Assert.Same(target, Keyboard.FocusedElement);
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key)
-            { RoutedEvent = phase ?? Keyboard.PreviewKeyDownEvent, Source = target };
-        var original = new byte[256];
-        Assert.True(GetKeyboardState(original));
-        var keys = new byte[256];
-        if (modifiers.HasFlag(ModifierKeys.Control)) keys[0x11] = keys[0xa2] = 0x80;
-        if (modifiers.HasFlag(ModifierKeys.Shift)) keys[0x10] = keys[0xa0] = 0x80;
-        if (phase == Keyboard.PreviewKeyDownEvent) keys[KeyInterop.VirtualKeyFromKey(key)] = 0x80;
-        if (stillDown is { } held) keys[KeyInterop.VirtualKeyFromKey(held)] = 0x80;
-        try
-        {
-            Assert.True(SetKeyboardState(keys));
-            Assert.Equal(modifiers, Keyboard.Modifiers);
-            if (phase == null) target.RaiseEvent(args);
-            else InputManager.Current.ProcessInput(args);
-        }
-        finally { Assert.True(SetKeyboardState(original)); }
-        return args;
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent, Source = target };
+        WithKeys(modifiers, () => target.RaiseEvent(args));
+        return args.Handled;
     }
 
     private static Button FocusQuickSave(HistoryReplay viewer)
@@ -225,7 +201,7 @@ public sealed class HistoryReplayShortcutTests
         Send(button, Key.LeftCtrl, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
         Send(button, key, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
         Assert.Null(viewer.Choice);
-        Send(button, Key.LeftCtrl, ModifierKeys.None, Keyboard.PreviewKeyUpEvent, stillDown: key);
+        Send(button, Key.LeftCtrl, ModifierKeys.None, Keyboard.PreviewKeyUpEvent, key);
         var held = Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
         Assert.Null(viewer.Choice);
         Assert.True(held.Handled);
