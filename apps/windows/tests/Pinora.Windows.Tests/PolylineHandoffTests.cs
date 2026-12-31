@@ -138,6 +138,8 @@ public sealed class PolylineHandoffTests
                 editor.FocusDrawing();
                 Press(view, Key.E);
                 Assert.False(editor.CustomColor.IsVisible);
+                Hover(view);
+                Assert.Equal(4, view.Preview!.Points.Length);
                 editor.BeginAt(view, new Point(160, 100), default, 1);
                 Assert.True(editor.CustomColor.IsVisible);
                 Assert.Same(field, Keyboard.FocusedElement);

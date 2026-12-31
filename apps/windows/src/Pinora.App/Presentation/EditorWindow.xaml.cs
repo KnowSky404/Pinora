@@ -240,7 +240,11 @@ public partial class EditorWindow : Window
         if (UseCustomColor.IsEnabled && UseCustomColor.IsChecked == true && !CustomColor.IsValid &&
             Tool is not (MarkTool.Select or MarkTool.Eraser or MarkTool.Redact))
         {
-            if (HasPolylineDraft) CorrectPathColor();
+            if (HasPolylineDraft)
+            {
+                Preview(); // The rejected click must not leave its hover segment behind.
+                CorrectPathColor();
+            }
             else CustomColor.FocusInput();
             return false;
         }
