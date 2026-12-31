@@ -1,0 +1,205 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Pinora.App;
+using Pinora.App.Presentation;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class ExportEscapeTests
+{
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void OpenExport(EditorWindow editor)
+    {
+        Click(editor.ExportButton);
+        editor.ExportOptions.UpdateLayout();
+        Assert.True(editor.ExportOptions.IsVisible);
+    }
+
+    private static KeyEventArgs Escape(UIElement target, RoutedEvent? phase = null)
+    {
+        Assert.Same(target, Keyboard.FocusedElement);
+        Assert.Equal(ModifierKeys.None, Keyboard.Modifiers);
+        var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, Key.Escape)
+            { RoutedEvent = phase ?? Keyboard.PreviewKeyDownEvent, Source = target };
+        if (phase == null) target.RaiseEvent(key);
+        else InputManager.Current.ProcessInput(key);
+        return key;
+    }
+
+    private static Task Check(bool inline, Action<EditorWindow, AnnotationSurface,
+        List<(CaptureAction Action, BitmapSource Image)>> verify) => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var area = new PixelRect(work.X, work.Y, 760, 420);
+        var source = new Whiteboard(area.Width, area.Height, false).Create();
+        var outputs = new List<(CaptureAction, BitmapSource)>();
+        var editor = new EditorWindow(source, (action, image, _) =>
+        {
+            outputs.Add((action, image));
+            return Task.FromResult(true);
+        });
+        var overlay = inline ? new OverlayWindow(area, source) : null;
+        bool closed = false;
+        editor.Closed += (_, _) => closed = true;
+        try
+        {
+            if (overlay != null)
+            {
+                overlay.ShowOnDisplay();
+                overlay.ShowActions(area);
+                overlay.BeginAnnotation(editor, area, true);
+                Assert.True(overlay.Activate());
+            }
+            else
+            {
+                editor.Show();
+                Assert.True(editor.Activate());
+            }
+            editor.FocusDrawing();
+            verify(editor, Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement), outputs);
+            Assert.Equal(editor.Accepted, closed);
+        }
+        finally
+        {
+            if (!closed) editor.Close();
+            overlay?.EndAnnotation();
+            overlay?.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task EscapeReturnsEveryOutputFieldToCanvasBeforeExplicitCopy(bool inline) =>
+        Check(inline, (editor, canvas, outputs) =>
+        {
+            var layer = editor.Layer;
+            var cover = layer.Create(MarkTool.Redact, [new(10, 10), new(60, 60)], Brushes.Black, 2, "");
+            layer.Add(cover.Tool, cover);
+            OpenExport(editor);
+            (Control Field, string Value)[] settings =
+            [
+                (editor.Radius, "7"), (editor.Edge, "2"), (editor.Shadow, "3"), (editor.Strength, "64"),
+                (editor.EdgeColor, "#123456"), (editor.ShadowColor, "#102030"), (editor.Matte, "#FFEEDD")
+            ];
+            foreach (var (field, value) in settings)
+            {
+                if (field is HexColorField color) color.FocusInput();
+                else Assert.True(field.Focus());
+                var input = Assert.IsType<TextBox>(Keyboard.FocusedElement);
+                Assert.True(field.IsKeyboardFocusWithin);
+                input.Text = value;
+                var first = Escape(input, Keyboard.PreviewKeyDownEvent);
+                Assert.True(first.Handled);
+                Assert.False(first.IsRepeat);
+                var held = Escape(canvas, Keyboard.PreviewKeyDownEvent);
+                Assert.True(held.IsRepeat && held.Handled);
+                Escape(canvas, Keyboard.PreviewKeyUpEvent);
+                Assert.Equal(value, input.Text);
+                Assert.True(editor.ExportOptions.IsVisible);
+                Assert.Same(cover, layer.Hit(new(30, 30)));
+                Assert.True(layer.CanUndo);
+                Assert.False(layer.CanRedo);
+                Assert.Empty(outputs);
+            }
+
+            Click(editor.CopyCommand);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.True(editor.Accepted);
+            var output = Assert.Single(outputs);
+            Assert.Equal(CaptureAction.Copy, output.Action);
+            var pixel = new byte[4];
+            output.Image.CopyPixels(new Int32Rect(30, 30, 1, 1), pixel, 4, 0);
+            Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+            output.Image.CopyPixels(new Int32Rect(90, 90, 1, 1), pixel, 4, 0);
+            Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OnlyAFreshCanvasEscapeDiscardsPolyline(bool inline) => Check(inline, (editor, canvas, outputs) =>
+    {
+        editor.ToolButton(MarkTool.Polyline).IsChecked = true;
+        Point[] vertices = [new(10, 40), new(90, 40), new(90, 120)];
+        foreach (var point in vertices) editor.Vertex(point, false);
+        OpenExport(editor);
+        editor.Matte.FocusInput();
+        var input = Assert.IsType<TextBox>(Keyboard.FocusedElement);
+        Assert.True(Escape(input).Handled);
+        Assert.Equal(vertices, canvas.Preview?.Points);
+        Assert.False(editor.Layer.CanUndo);
+        Assert.True(Escape(canvas).Handled);
+        Assert.Null(canvas.Preview);
+        Assert.False(editor.Layer.CanUndo);
+        Assert.Empty(outputs);
+    });
+
+    [Fact]
+    public Task InvalidInputSurvivesBlockedFocusAndCanBeCorrected() => Check(false, (editor, canvas, outputs) =>
+    {
+        OpenExport(editor);
+        Assert.True(editor.Edge.Focus());
+        editor.Edge.Text = "-1";
+        canvas.Focusable = false;
+        Assert.True(Escape(editor.Edge).Handled);
+        Assert.Same(editor.Edge, Keyboard.FocusedElement);
+        canvas.Focusable = true;
+        Assert.True(Escape(editor.Edge).Handled);
+        Assert.Same(canvas, Keyboard.FocusedElement);
+        Assert.Equal("-1", editor.Edge.Text);
+        Click(editor.CopyCommand);
+        Assert.Equal(Ui.CheckOutputStyleUseRRGGBBRadius, editor.Status.Text);
+        Assert.True(editor.Edge.Focus());
+        editor.Edge.Text = "0";
+        Assert.Contains("760 × 420", editor.ExportSummary.Text);
+        Assert.Empty(outputs);
+    });
+
+    [Fact]
+    public Task CompositionAndColorPickerKeepFirstEscape() => Check(false, (editor, canvas, outputs) =>
+    {
+        OpenExport(editor);
+        editor.EdgeColor.FocusInput();
+        var input = Assert.IsType<TextBox>(Keyboard.FocusedElement);
+        var composition = new TextComposition(InputManager.Current, input, "拼", TextCompositionAutoComplete.Off);
+        void Raise(RoutedEvent phase) => input.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, composition)
+            { RoutedEvent = phase });
+        Raise(TextCompositionManager.PreviewTextInputStartEvent);
+        Assert.False(Escape(input).Handled);
+        Assert.Same(input, Keyboard.FocusedElement);
+        Raise(TextCompositionManager.PreviewTextInputEvent);
+        Assert.True(Escape(input).Handled);
+        Assert.Same(canvas, Keyboard.FocusedElement);
+
+        var layout = Assert.IsType<StackPanel>(editor.EdgeColor.Content);
+        var button = Assert.Single(layout.Children.OfType<Button>());
+        var popup = Assert.Single(layout.Children.OfType<Popup>());
+        var original = editor.EdgeColor.Text;
+        editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Click(button);
+        editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Assert.True(popup.IsOpen);
+        var options = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
+        var slider = options.Children.OfType<Slider>().First();
+        Assert.True(slider.Focus());
+        slider.Value = 40;
+        Assert.NotEqual(original, editor.EdgeColor.Text);
+        Assert.True(Escape(slider).Handled);
+        Assert.False(popup.IsOpen);
+        Assert.Equal(original, editor.EdgeColor.Text);
+        Assert.Same(button, Keyboard.FocusedElement);
+        Assert.Empty(outputs);
+    });
+}
