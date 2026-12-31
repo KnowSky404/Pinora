@@ -39,6 +39,10 @@
             </Setter>
             <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
         </Style>
+        <Style x:Key="DialogButtonFocus" TargetType="Border">
+            <Setter Property="CornerRadius" Value="7"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Emphasis}"/>
+        </Style>
         <Style TargetType="Button">
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Background" Value="{DynamicResource Surface}"/>
@@ -59,8 +63,8 @@
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                   VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
                             </Border>
-                            <Border x:Name="FocusRing" IsHitTestVisible="False" CornerRadius="7" BorderThickness="2"
-                                    BorderBrush="{DynamicResource Emphasis}" Visibility="Hidden"/>
+                            <Border x:Name="FocusRing" IsHitTestVisible="False" BorderThickness="2" Visibility="Hidden"
+                                    Style="{DynamicResource DialogButtonFocus}"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -82,9 +86,22 @@
             </Setter>
         </Style>
         <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Style.Resources>
+                <!-- An inset keeps the ring on the solid button face, even at a scroll edge. -->
+                <Style x:Key="DialogButtonFocus" TargetType="Border">
+                    <Setter Property="Margin" Value="2"/>
+                    <Setter Property="CornerRadius" Value="5"/>
+                    <Setter Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+                </Style>
+            </Style.Resources>
             <Setter Property="Background" Value="{DynamicResource Accent}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
             <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+            <Style.Triggers>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
     </Application.Resources>
 </Application>
