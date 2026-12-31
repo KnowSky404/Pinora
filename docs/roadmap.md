@@ -19,6 +19,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 同步 [主线标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)，复查属性编辑、删除、撤销及输出像素。
+
 - Alpha.10 [截图与标注快捷键 K1–K4](../specs/features/windows-capture-guide.md) 从设置页说明框选与标注两阶段的常用按键和生效偏好。
 
 - Alpha.10 [最近图片排序与选择 G1–G4](../specs/features/windows-recent-selection.md) 支持在单选、多选或空选时调整排列顺序，保留预览位置和未保存的名称。
@@ -64,6 +66,10 @@
 ## Windows 0.10.0-alpha.1 · 建线基线
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
+
+## Windows 0.9.1 · 维护候选
+
+RC.1 仅修复[标注属性中意外删除和输出 A1–A4](../specs/features/windows-annotation-delete.md)。仍需在 Windows 11 复验交互、安装、升级与回退。0.9.0 仍是公开正式版。
 
 ## Windows 0.9.0 · 正式版
 
