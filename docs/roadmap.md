@@ -35,6 +35,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 同步 [RC.6 输入框返回与遮盖保护 EF1–EF5](../specs/features/windows-field-escape.md)，保留预览版的画布焦点处理和导出摘要，补齐长按与明确复制后的像素检查。
+
 - Alpha.10 [历史回放的键盘提示 K1–K4](../specs/features/windows-replay-accessibility.md) 覆盖 11 个图标的键盘聚焦、辅助信息和已知冲突。
 
 - Alpha.10 [最近图片空状态与存储提示 V1–V4](../specs/features/windows-recent-empty-state.md) 用双语空状态说明如何看到下一张图片，区分关闭窗口和停用记录，优先提示自动暂存异常。
@@ -108,6 +110,8 @@
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
 ## Windows 0.9.1 · 维护候选
+
+RC.6 修复[输入框返回与遮盖保护 EF1–EF5](../specs/features/windows-field-escape.md)。在导出参数和绘图颜色输入框按 Esc，先回到画布，避免误放弃遮盖。保留以下维护补丁。
 
 RC.5 修复[先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)问题，保留此前的兼容修复。RC.4 修复[历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)误触发快存、复制或贴图的问题，包含 RC.3 的[重做丢弃标注修改 H1–H4](../specs/features/windows-annotation-redo.md)、RC.2 的[色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)和 RC.1 的[标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)。新包的 Windows 11 交互、安装、升级与回退待验。0.9.0 仍是公开正式版。
 

@@ -20,6 +20,50 @@ public sealed class CommandReleaseTests
     // before the user lifts the command key, with no global input or real output.
     private static UIElement Target => Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task HeldEscapeDoesNotDiscardTheRedactionAfterFocusOrShiftChanges(bool fromField) => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(new Whiteboard(760, 420, false).Create(), (_, _, _) => throw new InvalidOperationException());
+        bool closed = false;
+        editor.Closed += (_, _) => closed = true;
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            var cover = layer.Create(MarkTool.Redact, [new(10, 10), new(60, 60)], Brushes.Black, 2, "");
+            layer.Add(cover.Tool, cover);
+            editor.FocusDrawing();
+            var canvas = Assert.IsType<AnnotationSurface>(Target);
+            if (fromField)
+            {
+                editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                editor.ExportOptions.UpdateLayout();
+                Assert.True(editor.Radius.Focus());
+                Send(Target, Key.Escape, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+                Assert.False(closed);
+                Assert.Same(canvas, Target);
+                Send(Target, Key.LeftShift, ModifierKeys.Shift, Keyboard.PreviewKeyDownEvent, Key.Escape);
+                Send(Target, Key.LeftShift, ModifierKeys.None, Keyboard.PreviewKeyUpEvent, Key.Escape);
+            }
+            else ReleaseShift(Key.Escape);
+
+            Assert.False(closed);
+            RepeatThenRelease(Key.Escape);
+            Assert.False(closed);
+            Assert.Same(canvas, Target);
+            Assert.Same(cover, layer.Hit(new Point(32, 24)));
+            Assert.True(layer.CanUndo);
+
+            Press(Key.Escape);
+            Assert.True(closed);
+            Assert.False(editor.Accepted);
+        }
+        finally { if (!closed) editor.Close(); }
+    });
+
     private static void ReleaseShift(Key command, ModifierKeys remaining = ModifierKeys.None)
     {
         var modifiers = remaining | ModifierKeys.Shift;

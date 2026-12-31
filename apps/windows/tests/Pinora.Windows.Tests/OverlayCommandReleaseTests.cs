@@ -44,6 +44,57 @@ public sealed class OverlayCommandReleaseTests
         verify(session, windows, actions, result);
     });
 
+    [Fact]
+    public Task OneEscapeLeavesExactFieldsWithoutCancelingTheSelection() =>
+        Check((_, windows, actions, result) =>
+        {
+            var overlay = windows[0];
+            Down(Copy(overlay), Key.G);
+            var field = Assert.IsType<TextBox>(Keyboard.FocusedElement);
+            Up(field, Key.G);
+            Assert.True(Down(field, Key.Escape).Handled);
+            Assert.False(overlay.EditingSize);
+            var copy = Copy(overlay);
+            Down(copy, Key.LeftShift, ModifierKeys.Shift, Key.Escape);
+            Up(copy, Key.LeftShift, ModifierKeys.None, Key.Escape);
+            Assert.False(Down(copy, Key.Escape).IsRepeat);
+            Assert.Empty(actions);
+            Assert.False(result.IsCompleted);
+            Up(copy, Key.Escape);
+            Down(copy, Key.Escape);
+            Assert.True(result.IsCompletedSuccessfully);
+            Assert.Null(result.GetAwaiter().GetResult());
+        });
+
+    [Fact]
+    public Task ReleasingShiftWithEscapeHeldKeepsTheOpenMenuUntilAFreshPress() =>
+        Check((_, windows, actions, result) =>
+        {
+            var overlay = windows[0];
+            var strip = Assert.IsType<ToolbarStrip>(Copy(overlay).Parent);
+            var more = strip.Children.OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMore");
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var menu = overlay.MoreMenu;
+            try
+            {
+                overlay.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                var item = menu.Items.OfType<MenuItem>().Single(i =>
+                    AutomationProperties.GetAutomationId(i) == "CaptureQuickSaveMenuItem");
+                Assert.True(item.Focus());
+                Down(item, Key.LeftShift, ModifierKeys.Shift);
+                Assert.True(Down(item, Key.Escape, ModifierKeys.Shift).Handled);
+                Up(item, Key.LeftShift, ModifierKeys.None, Key.Escape);
+                Assert.False(Down(item, Key.Escape).IsRepeat);
+                Assert.True(menu.IsOpen);
+                Up(item, Key.Escape);
+                Down(item, Key.Escape);
+                Assert.False(menu.IsOpen);
+                Assert.Empty(actions);
+                Assert.False(result.IsCompleted);
+            }
+            finally { menu.IsOpen = false; }
+        });
+
     private static Button Copy(OverlayWindow window)
     {
         var button = Assert.IsType<Button>(Keyboard.FocusedElement);

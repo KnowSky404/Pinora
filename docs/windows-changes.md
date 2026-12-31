@@ -1,5 +1,11 @@
 # Windows 分线变更记录
 
+## main · 0.9.1-rc.6 · 维护候选，未发布
+
+- [输入框返回与遮盖保护 EF1–EF5](../specs/features/windows-field-escape.md) 修复编辑参数或颜色时按 Esc 导致标注丢失的问题。一次 Esc 先返回画布，松开后才能继续取消。输入法和调色板优先。旧版使用者请在复制前确认仍能看见遮盖，并检查实际输出。
+- 含 [#341](https://github.com/KnowSky404/Pinora/pull/341) 和前四个维护补丁。RC.5 为 `863fe60bfb1f2341ecaf164661cc51383115a299`，[CI 52966332391 / 1](https://github.com/KnowSky404/Pinora/actions/runs/52966332391) 的清单 SHA-256 为 `fa806899ff7967c6c9d5e7a10067fdfd82e06cc9cebacc683acfe88edb2f8746`。
+- 本次继续使用 0.9.1 PATCH，安装身份、配置、数据、运行时和更新方式不变。只验收 RC.6 合并后 main 的新提交与对应 CI 包。升级和回退前请单独备份本地数据。
+
 ## main · 0.9.1-rc.5 · 维护候选，未发布
 
 - [先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md) 修复普通截图和标注中按键未完全松开导致的意外复制、保存、贴图或删除。进出历史图片回放、关闭尺寸精调和切换菜单时同样有效。避免在贴图菜单里误复制原文。最近图片中的 Shift+Delete 也不会因先松开 Shift 而移除当前项。旧版请先松开字母键或删除键，再松开修饰键。
@@ -114,6 +120,8 @@
 - 双线治理调整 CI、文档和发布预检。保留应用源码与安装器。治理后按新 SHA 重新取包，旧 Beta 真机结论仅作历史参考。
 
 ## develop · 0.10.0-alpha.10 · 设置与输出，未发布
+
+- 同步主线 [RC.6 输入框返回与遮盖保护 EF1–EF5](../specs/features/windows-field-escape.md)。编辑颜色或导出选项时，按住 Esc 再切换 Shift 不会退出整个标注。松开后再按可继续取消。
 
 - 在历史回放工具栏上按 Tab 即可查看按键提示。复制提示说明了 Enter 会操作哪个按钮，读屏信息和快捷键也随当前实例的设置调整。
 

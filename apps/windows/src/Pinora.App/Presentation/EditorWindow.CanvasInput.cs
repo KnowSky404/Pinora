@@ -221,7 +221,7 @@ public partial class EditorWindow
         {
             // Even if focus cannot move, this press must not cancel a draft or close the editor.
             e.Handled = true;
-            if (!e.IsRepeat) FocusDrawing();
+            if (!repeat) FocusDrawing();
             return true;
         }
         bool creating = canvasInput != null;
