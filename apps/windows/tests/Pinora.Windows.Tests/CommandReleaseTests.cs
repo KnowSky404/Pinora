@@ -183,4 +183,72 @@ public sealed class CommandReleaseTests
         }
         finally { pins.CloseAll(); }
     });
+
+    [Fact]
+    public Task HeldCopyDoesNotTransferFromThePinToolbarToItsCanvas() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        int copies = 0;
+        var pins = new PinWindows
+        {
+            CopyImage = (_, _) => { copies++; return Task.CompletedTask; },
+            Output = (_, _) => throw new InvalidOperationException()
+        };
+        try
+        {
+            var pin = pins.Add(new Whiteboard(350, 220, false).Create(), NativeDesktop.CursorPosition());
+            pin.EditPin();
+            var editor = Assert.Single(pin.OwnedWindows.OfType<EditorWindow>());
+            Assert.True(editor.Activate());
+            Assert.True(editor.CopyCommand.Focus());
+            ReleaseShift(Key.C, ModifierKeys.Control);
+            WithKeys(ModifierKeys.Control, () =>
+            {
+                Assert.True(pin.Activate());
+                editor.FocusDrawing();
+            }, Key.C);
+            Assert.IsType<AnnotationSurface>(Target);
+            RepeatThenRelease(Key.C, ModifierKeys.Control);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Equal(0, copies);
+
+            Press(Key.C, ModifierKeys.Control);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Equal(1, copies);
+            Assert.True(editor.IsVisible);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Theory]
+    [InlineData(Key.C)]
+    [InlineData(Key.S)]
+    public Task RetryingEditorOutputRequiresReleasingTheCommandKey(Key key) => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var outputs = new List<CaptureAction>();
+        var editor = new EditorWindow(new Whiteboard(320, 160, false).Create(),
+            (action, _, _) => { outputs.Add(action); return Task.FromResult(false); });
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            editor.FocusDrawing();
+            const ModifierKeys ctrl = ModifierKeys.Control;
+            var expected = key == Key.C ? CaptureAction.Copy : CaptureAction.Save;
+            Send(Target, key, ctrl, Keyboard.PreviewKeyDownEvent);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Equal(expected, Assert.Single(outputs));
+            editor.FocusDrawing();
+            Send(Target, Key.LeftShift, ctrl | ModifierKeys.Shift, Keyboard.PreviewKeyDownEvent, key);
+            Send(Target, Key.LeftShift, ctrl, Keyboard.PreviewKeyUpEvent, key);
+            RepeatThenRelease(key, ctrl);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Equal(expected, Assert.Single(outputs));
+            Press(key, ctrl);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Equal(new[] { expected, expected }, outputs);
+        }
+        finally { editor.Close(); }
+    });
 }
