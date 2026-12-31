@@ -35,8 +35,9 @@ internal sealed partial class OverlayWindow
         {
             if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.None)
             {
+                // This handler consumes M before the shared popup handler sees it.
                 e.Handled = true;
-                if (!e.IsRepeat) ToolRequested?.Invoke(Key.M);
+                if (!commandKeys.IsRepeat(e)) ToolRequested?.Invoke(Key.M);
             }
         };
     }
