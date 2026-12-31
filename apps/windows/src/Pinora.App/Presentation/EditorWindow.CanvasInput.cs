@@ -157,7 +157,7 @@ public partial class EditorWindow
     {
         void Start(object sender, TextCompositionEventArgs args)
         {
-            if (scope == ExportOptions && Keyboard.FocusedElement is not TextBox) return;
+            if (scope is not TextBox && Keyboard.FocusedElement is not TextBox) return;
             composingScope = scope;
             UpdateCompletionHint();
         }
@@ -216,8 +216,8 @@ public partial class EditorWindow
             e.OriginalSource is ComboBox { IsDropDownOpen: true } or ComboBoxItem ||
             HexColorField.HandlePickerInput(e)) return true;
         if (e.Key == Key.Enter && (Keyboard.FocusedElement is Slider || e.OriginalSource is Slider)) return true;
-        if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None &&
-            ExportOptions.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox)
+        if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is TextBox &&
+            (ExportOptions.IsKeyboardFocusWithin || CustomColor.IsKeyboardFocusWithin))
         {
             // Even if focus cannot move, this press must not cancel a draft or close the editor.
             e.Handled = true;
