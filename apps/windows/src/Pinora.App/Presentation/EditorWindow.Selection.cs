@@ -325,7 +325,7 @@ public partial class EditorWindow
         {
             surface = FocusedCanvas ?? surface;
             SelectButton.IsChecked = true;
-            surface.Focus();
+            if (Tool == MarkTool.Select) surface.Focus();
             return true;
         }
         if (surface.Selected == null) return false;

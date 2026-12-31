@@ -19,6 +19,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [折线换工具与输出按键 P1–P4、B1](../specs/features/windows-annotation-keys.md) 在切换工具时保留有效折线，避免长按连续复制或保存。
+
 - Alpha.10 同步 [主线标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)，复查属性编辑、删除、撤销及输出像素。
 
 - Alpha.10 [截图与标注快捷键 K1–K4](../specs/features/windows-capture-guide.md) 从设置页说明框选与标注两阶段的常用按键和生效偏好。

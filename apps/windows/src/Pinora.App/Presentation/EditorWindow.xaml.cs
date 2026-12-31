@@ -167,17 +167,13 @@ public partial class EditorWindow : Window
 
     private void SelectTool(MarkTool tool)
     {
-        if (!CommitCanvasInput())
+        // Restoring the previous radio after a rejected switch raises Checked again.
+        if (initializedTool && tool == Tool) return;
+        if (!CommitCanvasInput() || (Tool == MarkTool.Select && !CommitSelection()) || !FinishPath())
         {
             ToolButton(Tool).IsChecked = true;
             return;
         }
-        if (Tool == MarkTool.Select && !CommitSelection())
-        {
-            SelectButton.IsChecked = true;
-            return;
-        }
-        if (Tool == MarkTool.Polyline) ResetPreview();
         bool expanded = autoExpandTools || initializedTool && HeaderScroll.Visibility == Visibility.Visible &&
             ExportOptions.Visibility != Visibility.Visible;
         RememberTool();
@@ -202,7 +198,8 @@ public partial class EditorWindow : Window
         MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
         MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
         MarkTool.AreaBrush => Ui.DrawAClosedAreaToFill,
-        MarkTool.Polyline => Ui.Chinese ? "单击添加顶点，双击或回车完成，退格撤回，Esc 取消" : "Click vertices, double-click or Enter to finish, Backspace to undo, Esc to cancel",
+        MarkTool.Polyline => Ui.Chinese ? "单击添加顶点，双击、按 Enter 或切换工具完成。Esc 取消。"
+            : "Click to add points. Double-click, press Enter or switch tools to finish. Esc cancels.",
         MarkTool.Number => Ui.PlaceStep,
         MarkTool.Blur or MarkTool.Mosaic => Ui.DragToApplyForSensitiveData,
         MarkTool.Redact => Ui.DragToCoverPixelsWithSolid,
@@ -243,7 +240,12 @@ public partial class EditorWindow : Window
         if (UseCustomColor.IsEnabled && UseCustomColor.IsChecked == true && !CustomColor.IsValid &&
             Tool is not (MarkTool.Select or MarkTool.Eraser or MarkTool.Redact))
         {
-            CustomColor.FocusInput();
+            if (HasPolylineDraft)
+            {
+                Preview(); // The rejected click must not leave its hover segment behind.
+                CorrectPathColor();
+            }
+            else CustomColor.FocusInput();
             return false;
         }
         return true;
@@ -329,12 +331,13 @@ public partial class EditorWindow : Window
     {
         if (!finish && points.Count >= 512)
         {
-            Status.Text = Ui.Chinese ? "已达 512 个顶点，请按 Enter 完成。" : "512 vertices reached. Press Enter to finish.";
+            ShowPathStatus(Ui.Chinese ? "已达 512 个顶点，请按 Enter 完成。" : "512 vertices reached. Press Enter to finish.");
             return;
         }
         if (points.Count == 0 || (points[^1] != point && !finish))
             points.Add(point);
         UpdateHistoryButtons();
+        ShowPathStatus();
         if (finish) FinishPath();
         else Preview();
     }
@@ -342,31 +345,58 @@ public partial class EditorWindow : Window
     private void RemoveVertex()
     {
         if (points.Count <= 1) ResetPreview();
-        else { points.RemoveAt(points.Count - 1); Preview(); }
+        else
+        {
+            points.RemoveAt(points.Count - 1);
+            ShowPathStatus();
+            Preview();
+        }
+    }
+
+    private void ShowPathStatus(string message = "")
+    {
+        Status.Text = !inline && !HasPolylineDraft ? ToolHint(Tool) : message;
+        UpdateCompletionHint();
+    }
+
+    private void CorrectPathColor()
+    {
+        ShowDetails(true);
+        ShowPathStatus(Ui.InvalidHexColor);
+        // A collapsed panel may not have attached the inner TextBox yet.
+        // Finish layout here so focus is correct before the next keystroke.
+        HeaderScroll.UpdateLayout();
+        CustomColor.FocusInput();
+        CustomColor.BringIntoView();
     }
 
     private bool FinishPath()
     {
-        if (Tool != MarkTool.Polyline || points.Count == 0) return true;
-        if (UseCustomColor.IsChecked == true && !CustomColor.IsValid)
-        {
-            CustomColor.FocusInput();
-            return false;
-        }
-        if (points.Count < 2)
-        {
-            Status.Text = Ui.Chinese ? "折线需要至少两个顶点。按 Esc 取消。" : "Add a second point or press Esc to cancel.";
-            return false;
-        }
+        if (!HasPolylineDraft) return true;
         try
         {
+            // Remove any hover segment even if the draft cannot be committed yet.
             Preview();
+            if (UseCustomColor.IsChecked == true && !CustomColor.IsValid)
+            {
+                CorrectPathColor();
+                return false;
+            }
+            if (points.Count < 2)
+            {
+                ShowPathStatus(Ui.Chinese ? "折线需要至少两个顶点。按 Esc 取消。" : "Add a second point or press Esc to cancel.");
+                return false;
+            }
             Layer.Add(Tool, surface.Preview!);
             ResetPreview();
             RefreshHistory();
             return true;
         }
-        catch (InvalidOperationException error) { Status.Text = error.Message; return false; }
+        catch (InvalidOperationException error)
+        {
+            ShowPathStatus(error.Message + (Ui.Chinese ? " 按 Esc 放弃当前折线。" : " Press Esc to discard the current polyline."));
+            return false;
+        }
     }
 
     // ElementName bindings into the original Window break when the panel is hosted by an overlay.
@@ -379,8 +409,8 @@ public partial class EditorWindow : Window
         if (Tool == MarkTool.Polyline && points.Count > 0 &&
             (UseCustomColor.IsChecked != true || CustomColor.IsValid))
         {
+            if (Status.Text == Ui.InvalidHexColor) ShowPathStatus();
             Preview();
-            surface.Refresh();
         }
     }
 
@@ -489,7 +519,11 @@ public partial class EditorWindow : Window
         handle = -1;
         surface.Offset = default;
         points.Clear();
-        if (Tool == MarkTool.Polyline) UpdateHistoryButtons();
+        if (Tool == MarkTool.Polyline)
+        {
+            UpdateHistoryButtons();
+            ShowPathStatus();
+        }
         surface.Preview = null;
         surface.Refresh();
     }
@@ -611,8 +645,8 @@ public partial class EditorWindow : Window
             case Key.Z: History(false); break;
             case Key.Y: History(true); break;
             case Key.T: if (!e.IsRepeat) Finish(CaptureAction.Pin); break;
-            case Key.C: Finish(CaptureAction.Copy); break;
-            case Key.S: Finish(CaptureAction.Save); break;
+            case Key.C: if (!e.IsRepeat) Finish(CaptureAction.Copy); break;
+            case Key.S: if (!e.IsRepeat) Finish(CaptureAction.Save); break;
             default: return;
         }
         e.Handled = true;
