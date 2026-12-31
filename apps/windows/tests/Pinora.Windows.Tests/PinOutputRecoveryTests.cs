@@ -54,6 +54,27 @@ public sealed class PinOutputRecoveryTests
         finally { watchdog.Stop(); }
     }
 
+    private static BitmapSource SyntheticCrop(out byte[] pixels)
+    {
+        pixels = new byte[64 * 48 * 4];
+        new Random(32).NextBytes(pixels);
+        for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+        var source = BitmapSource.Create(64, 48, 96, 96, PixelFormats.Bgra32, null, pixels, 64 * 4);
+        source.Freeze();
+        return source;
+    }
+
+    private static void AssertSinglePng(DirectoryInfo folder, byte[] pixels)
+    {
+        using var stream = Assert.Single(folder.GetFiles()).OpenRead();
+        var png = new PngBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        var decoded = new FormatConvertedBitmap(Assert.Single(png.Frames), PixelFormats.Bgra32, null, 0);
+        Assert.Equal((64, 48), (decoded.PixelWidth, decoded.PixelHeight));
+        var actual = new byte[pixels.Length];
+        decoded.CopyPixels(actual, 64 * 4, 0);
+        Assert.Equal(pixels, actual);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -74,11 +95,7 @@ public sealed class PinOutputRecoveryTests
             var stack = PinDesktop.Stack();
             var visible = previous.Skip(1).OrderByDescending(p => stack[new WindowInteropHelper(p).Handle]).ToArray();
             Assert.Equal(0, pins.Available);
-            var pixels = new byte[64 * 48 * 4];
-            new Random(32).NextBytes(pixels);
-            for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
-            var source = BitmapSource.Create(64, 48, 96, 96, PixelFormats.Bgra32, null, pixels, 64 * 4);
-            source.Freeze();
+            var source = SyntheticCrop(out var pixels);
             int saves = 0, styleWrites = 0;
             var styleFailure = new IOException();
             var controller = new CaptureController(pins, (_, _) => { })
@@ -119,13 +136,7 @@ public sealed class PinOutputRecoveryTests
                 return;
             }
             Assert.Equal(Ui.Save, Assert.Single(controller.Recent.Entries).Output);
-            using var stream = Assert.Single(folder.GetFiles()).OpenRead();
-            var png = new PngBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            var decoded = new FormatConvertedBitmap(Assert.Single(png.Frames), PixelFormats.Bgra32, null, 0);
-            Assert.Equal((64, 48), (decoded.PixelWidth, decoded.PixelHeight));
-            var actual = new byte[pixels.Length];
-            decoded.CopyPixels(actual, 64 * 4, 0);
-            Assert.Equal(pixels, actual);
+            AssertSinglePng(folder, pixels);
         }
         finally
         {
@@ -159,7 +170,7 @@ public sealed class PinOutputRecoveryTests
                 }
             };
             controller.Recent.Configure(true, 5);
-            var source = new Whiteboard(64, 48, false).Create();
+            var source = SyntheticCrop(out var pixels);
             var selection = new Selection(new(0, 0, 64, 48), default, CaptureAction.Save);
             Recover(controller, selection, source, editor =>
             {
@@ -180,10 +191,7 @@ public sealed class PinOutputRecoveryTests
             if (retry)
             {
                 Assert.Equal(Ui.Save, Assert.Single(controller.Recent.Entries).Output);
-                using var stream = Assert.Single(folder.GetFiles()).OpenRead();
-                var png = new PngBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-                var frame = Assert.Single(png.Frames);
-                Assert.Equal((64, 48), (frame.PixelWidth, frame.PixelHeight));
+                AssertSinglePng(folder, pixels);
             }
             else
             {
