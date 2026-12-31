@@ -54,6 +54,11 @@ public sealed class ToolbarShortcutTests
             Assert.False(history.IsEnabled);
             Assert.DoesNotContain("Page Up", AutomationProperties.GetName(history));
             Assert.Contains(Ui.Chinese ? "暂无可用记录" : "No history available", AutomationProperties.GetHelpText(history));
+            Open(bar, "CaptureGroup-file", overlay.MoreMenu);
+            CheckItem(overlay.MoreMenu, "CaptureSave", "S");
+            CheckItem(overlay.MoreMenu, "CaptureQuickSave", "Q");
+            CheckItem(overlay.MoreMenu, "CaptureUpload", "");
+            ToolbarVisualTests.SaveMenuSample(overlay.MoreMenu, $"capture-file-{locale}");
             overlay.MoreMenu.IsOpen = false;
             overlay.EnableHistory();
             overlay.Width = 290;
@@ -110,6 +115,13 @@ public sealed class ToolbarShortcutTests
             Assert.Equal(Ui.Select, AutomationProperties.GetName(select));
             CheckItem(editor.AnnotationMenu, "AnnotationAction-annotate", "");
             CheckItem(editor.AnnotationMenu, "AnnotationToolPolyline", "");
+            Open(bar, "AnnotationGroup-file", editor.AnnotationMenu);
+            CheckItem(editor.AnnotationMenu, "AnnotationAction-save", "Ctrl+S");
+            CheckItem(editor.AnnotationMenu, "AnnotationAction-quick-save", "Ctrl+Shift+S");
+            CheckItem(editor.AnnotationMenu, "AnnotationAction-upload", "");
+            if (!pin) ToolbarVisualTests.SaveMenuSample(editor.AnnotationMenu, $"editor-file-{locale}");
+            editor.AnnotationMenu.IsOpen = false;
+            Pump();
             editor.FitToolbar(210);
             host.UpdateLayout();
             if (pin) CheckKey(ButtonById(bar, "AnnotationApplyToPin"), "Ctrl+T");
