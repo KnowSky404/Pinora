@@ -35,7 +35,26 @@ public sealed class ToolbarVisualTests
             Assert.True(window.CaptureGuide.IsVisible && window.CanvasKeys.IsVisible);
             Assert.InRange(window.CaptureGuide.ActualWidth, 190, window.PageScroll.ViewportWidth);
             Assert.True(window.PageScroll.ScrollableHeight > 0);
-            SaveSample(window.CaptureGuide, $"capture-guide-{width}", dark, 1.25);
+            // Render in the guide's own coordinates, independent of the scroll offset and viewport clip.
+            var guide = window.CaptureGuide;
+            var bounds = new Rect(guide.RenderSize);
+            var visual = new DrawingVisual();
+            using (var context = visual.RenderOpen())
+                context.DrawRectangle(new VisualBrush(guide) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = bounds }, null, bounds);
+            var sample = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width * 1.25),
+                (int)Math.Ceiling(bounds.Height * 1.25), 120, 120, PixelFormats.Pbgra32);
+            sample.Render(visual);
+            SaveBitmap(sample, $"capture-guide-{width}", dark);
+            var background = ((SolidColorBrush)window.Resources["Surface"]).Color;
+            var hover = ((SolidColorBrush)window.Resources["Hover"]).Color;
+            Assert.Contains(Pixel(10), new[] { background, hover });
+            Assert.Equal(background, Pixel(sample.PixelHeight - 10));
+            Color Pixel(int y)
+            {
+                byte[] pixel = new byte[4];
+                sample.CopyPixels(new Int32Rect(10, y, 1, 1), pixel, 4, 0);
+                return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
+            }
         }
         finally { window.Close(); }
     });
@@ -82,6 +101,13 @@ public sealed class ToolbarVisualTests
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(mat.ActualWidth * scale),
             (int)Math.Ceiling(mat.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(mat);
+        SaveBitmap(bitmap, name, dark);
+    }
+
+    private static void SaveBitmap(BitmapSource bitmap, string name, bool dark)
+    {
+        var directory = Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES");
+        if (string.IsNullOrEmpty(directory)) return;
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bitmap));
         Directory.CreateDirectory(directory);

@@ -173,6 +173,49 @@
                                         </DockPanel>
                                     </DataTemplate>
                                 </Expander.Resources>
+                                <Expander.Template>
+                                    <ControlTemplate TargetType="Expander">
+                                        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
+                                                BorderThickness="1" CornerRadius="8">
+                                            <StackPanel>
+                                                <ToggleButton x:Name="HeaderSite" Content="{TemplateBinding Header}"
+                                                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                                    <ToggleButton.Template>
+                                                        <ControlTemplate TargetType="ToggleButton">
+                                                            <Border x:Name="Face" Background="Transparent" BorderBrush="Transparent"
+                                                                    BorderThickness="2" Padding="10,8" CornerRadius="7">
+                                                                <DockPanel>
+                                                                    <Path x:Name="Chevron" DockPanel.Dock="Right" Margin="8,0,0,0"
+                                                                          VerticalAlignment="Center" Data="M 0 0 L 5 5 L 10 0"
+                                                                          Stroke="{DynamicResource Ink}" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+                                                                    <TextBlock Text="{TemplateBinding Content}" FontWeight="SemiBold"
+                                                                               Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
+                                                                </DockPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsChecked" Value="True">
+                                                                    <Setter TargetName="Chevron" Property="Data" Value="M 0 5 L 5 0 L 10 5"/>
+                                                                </Trigger>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Face" Property="Background" Value="{DynamicResource Hover}"/>
+                                                                </Trigger>
+                                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                    <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Emphasis}"/>
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </ToggleButton.Template>
+                                                </ToggleButton>
+                                                <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsExpanded" Value="True">
+                                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Expander.Template>
                                 <StackPanel Margin="10,4,10,8">
                                     <TextBlock x:Name="GuideWarning" Margin="0,8,0,2" Visibility="Collapsed"
                                                Foreground="{DynamicResource Warning}" TextWrapping="Wrap"/>

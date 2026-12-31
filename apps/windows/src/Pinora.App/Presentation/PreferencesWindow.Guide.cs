@@ -22,24 +22,24 @@ public partial class PreferencesWindow
         string title = zh ? "截图与标注快捷键" : "Capture and annotation shortcuts";
         CaptureGuide.Header = title;
         AutomationProperties.SetName(CaptureGuide, title);
-        SelectionTitle.Text = zh ? "框选后 · 按已保存的设置" : "After selecting a region · Saved settings";
+        SelectionTitle.Text = zh ? "框选后 · 按已保存的设置" : "After selection · Saved settings";
         GuideRow[] selection =
         [
             new("Enter", saved.EditOnDone ? zh ? "开始标注" : "Start annotating" : zh ? "复制截图" : "Copy the capture"),
             new(zh ? "双击选区" : "Double-click", saved.DoubleClickCopy ? zh ? "复制截图" : "Copy the capture"
-                : zh ? "双击复制已关闭，可按 C 复制" : "Double-click copy is off. Press C to copy."),
+                : zh ? "双击复制已关闭，可按 C 复制" : "Double-click is off. Press C to copy."),
             new("Ctrl+A", zh ? "选中指针所在屏幕，再按一次选中整个桌面" : "Select the display under the pointer. Press again for the whole desktop."),
             new("D", zh ? "精调位置和尺寸" : "Adjust position and size"),
             new("S", zh ? "另存为文件" : "Save as a file"),
             new("P", zh ? "贴到桌面" : "Pin to the desktop"),
-            new("O", zh ? "在本机识别文字" : "Read text on this device")
+            new("O", zh ? "在本机识别文字" : "Read text locally")
         ];
         SelectionKeys.ItemsSource = selection;
-        CanvasTitle.Text = zh ? "在截图标注画布上" : "On the capture annotation canvas";
+        CanvasTitle.Text = zh ? "标注截图时" : "Annotating a capture";
         GuideRow[] canvas =
         [
-            new("V", zh ? "切换到选择工具" : "Switch to the selection tool"),
-            new(zh ? "空格" : "Space", zh ? "用文字或编号工具在可见区域中心放置标注" : "Place text or a step at the visible center with its tool"),
+            new("V", zh ? "切换到选择工具" : "Use the selection tool"),
+            new(zh ? "空格" : "Space", zh ? "用文字或编号工具在可见区域中心放置标注" : "With Text or Step, place a label in the center of the view"),
             new("Ctrl+Z", zh ? "撤销" : "Undo"),
             new("Ctrl+S", zh ? "保存标注后的截图" : "Save the annotated image"),
             new("Ctrl+T", zh ? "把标注后的截图贴到桌面" : "Pin the annotated image"),
