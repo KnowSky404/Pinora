@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -17,10 +18,14 @@ public sealed class ToolbarVisualTests
 {
     [Theory]
     [InlineData("zh-CN", 870, false)]
+    [InlineData("en-US", 870, false)]
+    [InlineData("zh-CN", 470, true)]
     [InlineData("en-US", 470, true)]
     public Task WindowAndSelectionGuidanceRenderInTheOverlay(string language, int width, bool edit) => StaThread.Run(() =>
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        bool zh = language == "zh-CN";
+        string sample = $"{language}-{width}";
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var area = new PixelRect(work.X, work.Y, width, 340);
         var box = new PixelRect(work.X + 36, work.Y + 60, width - 72, 160);
@@ -56,7 +61,7 @@ public sealed class ToolbarVisualTests
             var initial = surface.LabelBounds(dpi);
             overlay.Note(Pinora.App.Ui.FullDesktopRetainedInMemoryF);
             CheckNotice();
-            SaveSample(content, $"window-notice-{width}", false, 1.25);
+            SaveSample(content, $"window-notice-{sample}", false, 1.25);
             overlay.Note("");
             overlay.UpdateLayout();
             Assert.Equal(initial, surface.LabelBounds(dpi));
@@ -66,8 +71,8 @@ public sealed class ToolbarVisualTests
             var dimensions = $"{box.Width} × {box.Height} px";
             Assert.StartsWith(dimensions, preview);
             if (content.ActualWidth >= 410)
-                Assert.Contains(edit ? "select window" : "选窗口", preview);
-            SaveSample(content, $"window-hint-{width}", false, 1.25);
+                Assert.Contains(zh ? "选窗口" : "select window", preview);
+            SaveSample(content, $"window-hint-{sample}", false, 1.25);
             overlay.ShowActions(box);
             overlay.UpdateLayout();
             string selected = surface.LabelText(dpi);
@@ -75,23 +80,24 @@ public sealed class ToolbarVisualTests
             if (content.ActualWidth >= 410)
             {
                 Assert.NotEqual(preview, selected);
-                Assert.Contains(edit ? "Enter to annotate" : "Enter 复制", selected);
+                string enter = edit ? zh ? "Enter 标注" : "Enter to annotate" : zh ? "Enter 复制" : "Enter to copy";
+                Assert.Contains(enter, selected);
             }
-            else Assert.DoesNotContain(edit ? "select window" : "选窗口", selected);
+            else Assert.DoesNotContain(zh ? "选窗口" : "select window", selected);
             Assert.InRange(surface.LabelBounds(dpi).Right, 0, content.ActualWidth);
-            SaveSample(content, $"selection-hint-{width}", false, 1.25);
+            SaveSample(content, $"selection-hint-{sample}", false, 1.25);
             overlay.Note(Pinora.App.Ui.StoredDesktopFForLiveCapture);
             CheckNotice();
-            SaveSample(content, $"replay-{width}", false, 1.25);
+            SaveSample(content, $"replay-{sample}", false, 1.25);
             overlay.ShowActions(area);
             CheckNotice();
-            SaveSample(content, $"selection-notice-{width}", false, 1.25);
+            SaveSample(content, $"selection-notice-{sample}", false, 1.25);
             overlay.Note(Pinora.App.Ui.StoredDesktopRemovedFForLive);
             CheckNotice();
-            SaveSample(content, $"replay-cleared-{width}", false, 1.25);
+            SaveSample(content, $"replay-cleared-{sample}", false, 1.25);
             overlay.WarnSelection(Pinora.App.Ui.ReplayWarning(Pinora.App.Ui.NoStoredDesktopForThisLayout));
             CheckNotice();
-            SaveSample(content, $"replay-warning-{width}", false, 1.25);
+            SaveSample(content, $"replay-warning-{sample}", false, 1.25);
         }
         finally { overlay.Close(); }
     });
@@ -231,6 +237,92 @@ public sealed class ToolbarVisualTests
             host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
     }
 
+    [Theory]
+    [InlineData("zh-CN", 780, 610, false)]
+    [InlineData("en-US", 780, 610, true)]
+    [InlineData("zh-CN", 540, 360, true)]
+    [InlineData("en-US", 540, 360, false)]
+    public Task SettingsEditionStaysVisibleWhenFilteringUpdates(
+        string language, int width, int height, bool dark) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        bool preview = ShellIdentity.Preview;
+        bool zh = language == "zh-CN";
+        int requests = 0;
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), startCapture: () => Assert.Fail(),
+            checkRelease: (_, _, _, _) =>
+            {
+                requests++;
+                return Task.FromResult<Pinora.App.Workflows.ReleaseCheck.Match?>(null);
+            },
+            remoteSlots: new RemoteSettingsDraftTests.MemorySlots())
+        {
+            Width = width, Height = height, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14
+        };
+        try
+        {
+            ApplyTheme(window, dark);
+            window.SetResourceReference(Control.ForegroundProperty, "Ink");
+            window.Show();
+            window.UpdateLayout();
+            var content = Assert.IsType<DockPanel>(window.Content);
+            var sidebar = Assert.IsType<Border>(content.Children[0]);
+            Assert.True(window.KeysPage.IsSelected && window.CaptureNow.IsVisible);
+            Assert.Equal("Pinora", window.BrandTitle.Text);
+            Assert.Equal(preview, window.PreviewEdition.IsVisible);
+            Assert.False(window.PreviewEdition.Focusable);
+            if (preview)
+            {
+                Assert.Equal(zh ? "预览版" : "Preview", window.PreviewEdition.Text);
+                Assert.Contains(window.PreviewEdition.Text, window.Title);
+                var label = window.PreviewEdition;
+                Assert.True(label.TranslatePoint(new(label.ActualWidth, 0), sidebar).X < sidebar.ActualWidth);
+                Assert.True(label.TranslatePoint(new(0, label.ActualHeight), window.Navigation).Y <= 0);
+                Assert.True(window.BrandTitle.TranslatePoint(default, sidebar).Y >= 0);
+            }
+            Assert.Equal(10, window.Navigation.Items.Count);
+            foreach (ListBoxItem item in window.Navigation.Items)
+            {
+                Assert.True(item.IsVisible && item.ActualHeight > 0);
+                var position = item.TranslatePoint(default, window.Navigation);
+                Assert.InRange(position.Y, -1, window.Navigation.ActualHeight - item.ActualHeight + 1);
+            }
+            var shortcutTitle = Assert.Single(Labels(window.PageScroll), item => item.IsVisible && item.Text == Pinora.App.Ui.GlobalShortcut);
+            Assert.Same(window.Resources["Ink"], shortcutTitle.Foreground);
+            SaveSample(content, $"settings-{language}-{width}", dark, 1.25);
+            window.ShowAbout();
+            StaThread.Until(() => window.CheckUpdate.IsEnabled);
+            window.ChannelChoice.SelectedValue = UpdateChannel.Stable;
+            window.UpdateLayout();
+            Assert.Equal(UpdateChannel.Stable, window.ChannelChoice.SelectedValue);
+            Assert.Equal(0, requests);
+            Assert.Equal(preview, window.PreviewEdition.IsVisible);
+            Assert.Equal(window.ChannelHint.Text, AutomationProperties.GetHelpText(window.ChannelChoice));
+            if (preview)
+                Assert.StartsWith(zh ? "选「仅正式版」后仍在使用 Pinora 预览版。" : "“Stable only” keeps you on Pinora Preview.",
+                    window.ChannelHint.Text);
+            var channelTitle = Assert.Single(Labels(window.ChannelCaption), item => item.Text == (string)window.ChannelCaption.Content);
+            var logTitle = Assert.Single(Labels(window.RecordLog), item => item.Text == (string)window.RecordLog.Content);
+            Assert.Same(window.Resources["Ink"], channelTitle.Foreground);
+            Assert.Same(window.Resources["Ink"], logTitle.Foreground);
+            Assert.Equal(0, window.PageScroll.ScrollableWidth);
+            Assert.Empty(window.UpdateStatus.Text);
+            SaveSample(content, $"updates-{language}-{width}", dark, 1.25);
+            window.ChannelHint.BringIntoView();
+            window.UpdateLayout();
+            double y = window.ChannelHint.TranslatePoint(default, window.PageScroll).Y;
+            Assert.InRange(y, -1, window.PageScroll.ActualHeight - window.ChannelHint.ActualHeight + 1);
+            window.Resources["Ink"] = Appearance.ContrastBrush("Ink");
+            Assert.Same(SystemColors.WindowTextBrush, channelTitle.Foreground);
+            Assert.Same(SystemColors.WindowTextBrush, logTitle.Foreground);
+            window.Resources["Muted"] = Appearance.ContrastBrush("Muted");
+            Assert.Same(SystemColors.WindowTextBrush, window.PreviewEdition.Foreground);
+            Assert.Same(SystemColors.WindowTextBrush, window.ChannelHint.Foreground);
+        }
+        finally { window.Close(); }
+    });
+
     private static RenderTargetBitmap Render(FrameworkElement mat, double scale)
     {
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(mat.ActualWidth * scale),
@@ -258,15 +350,15 @@ public sealed class ToolbarVisualTests
             Assert.InRange(right, 0, left + 0.5);
             Assert.InRange(left + keys.ActualWidth, 1, command.ActualWidth + 1);
         }
+    }
 
-        static IEnumerable<TextBlock> Labels(DependencyObject parent)
+    private static IEnumerable<TextBlock> Labels(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-            {
-                var child = VisualTreeHelper.GetChild(parent, i);
-                if (child is TextBlock block) yield return block;
-                else foreach (var label in Labels(child)) yield return label;
-            }
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is TextBlock block) yield return block;
+            else foreach (var label in Labels(child)) yield return label;
         }
     }
 
