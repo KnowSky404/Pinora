@@ -18,6 +18,8 @@ internal partial class RecentWindow : Window
     private readonly RecentImages recent;
     private readonly AutoHistory? automatic;
     private bool changingStorage;
+    private bool readingText;
+    internal event Action<BitmapSource>? OcrRequested;
     private readonly CancellationTokenSource lifetime = new();
     private readonly RecentArchive archive = new(AutoHistory.DefaultFolder);
     public (RecentImage Item, CaptureAction Action)? Choice { get; private set; }
@@ -441,7 +443,22 @@ internal partial class RecentWindow : Window
         }
     }
 
-    private void OcrClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Ocr);
+    private void OcrClick(object sender, RoutedEventArgs e)
+    {
+        if (readingText || !IsVisible || !Ocr.IsEnabled ||
+            List.SelectedItems.Count != 1 || List.SelectedItem is not RecentImage entry) return;
+
+        // Keep this gallery and its uncommitted name, preview and scroll positions alive.
+        var focus = Keyboard.FocusedElement is UIElement element && GetWindow(element) == this ? element : Ocr;
+        readingText = true;
+        try { OcrRequested?.Invoke(entry.Image); }
+        finally
+        {
+            readingText = false;
+            if (IsVisible && !lifetime.IsCancellationRequested) focus.Focus();
+        }
+    }
+
     private void CopyClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Copy);
     private void SaveClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Save);
     private void EditClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Edit);
