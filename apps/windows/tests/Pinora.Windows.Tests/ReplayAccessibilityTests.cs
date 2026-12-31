@@ -66,6 +66,7 @@ public sealed class ReplayAccessibilityTests
                 Assert.True(buttons[1].IsEnabled);
                 Assert.False(buttons[2].IsEnabled);
                 var names = new HashSet<string>();
+                Button? current = null;
                 foreach (var (button, command) in buttons.Zip(Commands))
                 {
                     var (id, key, alias) = command;
@@ -97,17 +98,26 @@ public sealed class ReplayAccessibilityTests
                         Assert.Contains(chinese ? "未聚焦按钮" : "no button has focus", help, StringComparison.OrdinalIgnoreCase);
                     }
                     if (id == "Newer") continue;
-                    Assert.True(button.Focus());
+                    if (current == null) Assert.True(button.Focus());
+                    else Assert.True(current.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
                     Assert.Same(button, Keyboard.FocusedElement);
                     Assert.Null(viewer.Choice);
+                    current = button;
                 }
                 Assert.True(viewer.IsVisible);
                 Assert.Same(first, viewer.SourceImage);
                 Assert.Equal(new PixelRect(9, 4, 12, 11), viewer.Area);
                 viewer.Move(1);
                 Assert.False(buttons[1].IsEnabled);
-                Assert.True(buttons[2].Focus());
-                Assert.Same(buttons[2], Keyboard.FocusedElement);
+                Assert.True(buttons[2].IsEnabled);
+                current = buttons[^1];
+                Assert.Same(current, Keyboard.FocusedElement);
+                foreach (var button in buttons.Reverse().Skip(1).Where(b => b.IsEnabled))
+                {
+                    Assert.True(current.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous)));
+                    Assert.Same(button, Keyboard.FocusedElement);
+                    current = button;
+                }
                 Assert.Same(older, viewer.SourceImage);
                 Assert.Null(viewer.Choice);
             }
