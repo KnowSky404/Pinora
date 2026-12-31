@@ -78,7 +78,7 @@ public sealed class B03EffectOutputTests
     [DllImport("user32.dll")]
     private static extern bool SetKeyboardState(byte[] state);
 
-    private static bool Redo(UIElement control, Key key)
+    private static bool Shortcut(UIElement control, Key key)
     {
         Assert.Same(control, Keyboard.FocusedElement);
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(control)!, 0, key)
@@ -149,7 +149,7 @@ public sealed class B03EffectOutputTests
             Edit(false);
             Edit(true);
 
-            Assert.True(Redo(input, key));
+            Assert.True(Shortcut(input, key));
             Click(editor.Redo);
             Assert.Empty(outputs);
             bool stillFocused = input.IsKeyboardFocused;
@@ -191,7 +191,7 @@ public sealed class B03EffectOutputTests
             editor.UpdateLayout();
             Assert.True(editor.EditWidth.Focus());
             Assert.False(editor.Redo.IsEnabled);
-            Assert.True(Redo(editor.EditWidth, key));
+            Assert.True(Shortcut(editor.EditWidth, key));
             Assert.Same(editor.EditWidth, Keyboard.FocusedElement);
             Assert.True(editor.SelectionBar.IsVisible);
             editor.EditWidth.Value = 8;
@@ -226,13 +226,14 @@ public sealed class B03EffectOutputTests
             editor.SelectAt(new(label.Bounds.Left + 2, label.Bounds.Top + 2));
             editor.UpdateLayout();
             Assert.True(editor.EditText.Focus());
-            editor.EditText.Text = "after";
-            Assert.False(Redo(editor.EditText, key));
+            if (!invalid) editor.EditText.Text = "after";
+            Assert.False(Shortcut(editor.EditText, key));
             if (invalid) editor.EditColor.Text = "#XYZXYZ";
             Assert.True(editor.EditFontPixels.Focus());
             Assert.False(editor.EditFontPixels.IsDropDownOpen);
-            Assert.True(Redo(editor.EditFontPixels, key));
-            Assert.Equal("after", editor.EditText.Text);
+            Assert.True(Shortcut(editor.EditFontPixels, key));
+            Assert.Equal(invalid ? "before" : "after", editor.EditText.Text);
+            if (invalid) Assert.Equal("#XYZXYZ", editor.EditColor.Text);
             Assert.Same(editor.EditFontPixels, Keyboard.FocusedElement);
             Assert.Equal(!invalid, editor.ApplyEdit.IsEnabled);
             Assert.False(editor.Redo.IsEnabled);
@@ -240,11 +241,53 @@ public sealed class B03EffectOutputTests
             Click(editor.CancelEdit);
             Assert.True(editor.Redo.IsEnabled);
             editor.FocusDrawing();
-            Assert.True(Redo(Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement), key));
+            Assert.True(Shortcut(Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement), key));
             Assert.Same(extra, layer.Hit(new(220, 40)));
             Assert.False(editor.Redo.IsEnabled);
         }
         finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData(Key.S)]
+    [InlineData(Key.C)]
+    public Task DeclinedOutputWithACleanSelectionLeavesRedoUsable(Key key) => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new List<CaptureAction>();
+        var editor = new EditorWindow(Image(), (action, _, _) => { attempts.Add(action); return pending.Task; });
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            var rect = layer.Create(MarkTool.Rectangle, [new(2, 2), new(38, 38)], Brushes.Black, 2, "");
+            layer.Add(rect.Tool, rect);
+            var extra = layer.Create(MarkTool.Line, [new(10, 20), new(30, 20)], Brushes.Black, 2, "");
+            layer.Add(extra.Tool, extra);
+            Click(editor.Undo);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(new(20, 2));
+            editor.UpdateLayout();
+            Assert.True(editor.EditWidth.Focus());
+            Assert.True(editor.Redo.IsEnabled);
+            Assert.True(Shortcut(editor.EditWidth, key));
+            Until(() => attempts.Count != 0);
+            Assert.False(editor.IsEnabled);
+            Assert.Equal(key == Key.S ? CaptureAction.Save : CaptureAction.Copy, Assert.Single(attempts));
+            pending.SetResult(false);
+            Until(() => editor.IsEnabled);
+            Assert.True(editor.Redo.IsEnabled);
+            Click(editor.Redo);
+            Assert.Same(extra, layer.Hit(new(20, 20)));
+            Assert.False(editor.Redo.IsEnabled);
+        }
+        finally
+        {
+            pending.TrySetResult(false);
+            editor.Close();
+        }
     });
 
     [Theory]
