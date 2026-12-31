@@ -513,7 +513,7 @@ public partial class PreferencesWindow : Window
         }
         catch (InvalidOperationException)
         {
-            ShowNotice(Ui.CouldNotApplySettings, persistent: true);
+            Status.Text = Ui.CouldNotApplySettings;
         }
     }
 }

@@ -111,11 +111,39 @@ public sealed class ShortcutRegistrationTests
             Assert.Equal(1, attempts);
             Assert.True(window.OutputPage.IsSelected && window.Unsaved.IsVisible);
             Assert.Equal("76", window.Quality.Text);
-            Assert.True(window.Notice.IsVisible);
-            Assert.Equal(Ui.CouldNotApplySettings, window.NoticeText.Text);
-            Assert.Empty(window.Status.Text);
+            Assert.True(window.Status.IsVisible);
+            Assert.Equal(Ui.CouldNotApplySettings, window.Status.Text);
             Save(window);
             Assert.Equal(2, attempts);
+            Assert.False(window.IsVisible);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
+    public Task ANewRegistrationFailureReplacesTheEarlierSaveMessage() => StaThread.Run(() =>
+    {
+        int attempts = 0;
+        var window = new PreferencesWindow(new(), draft =>
+        {
+            if (++attempts == 1) throw new InvalidOperationException();
+            if (attempts == 2)
+                throw new ShortcutRegistrationException(ShortcutTarget.PinClipboard, draft.PinShortcut!.ToString());
+        });
+        try
+        {
+            window.Show();
+            window.PinKey.SelectedItem = CaptureShortcut.Digit(6);
+            window.OutputPage.IsSelected = true;
+            Save(window);
+            Assert.Equal(Ui.CouldNotApplySettings, window.Status.Text);
+            Save(window);
+            Assert.Same(window.PinKey, Keyboard.FocusedElement);
+            Assert.Contains("Ctrl+Shift+6", window.Status.Text);
+            Assert.DoesNotContain(Ui.CouldNotApplySettings, window.Status.Text);
+            Assert.NotEqual(Ui.CouldNotApplySettings, window.NoticeText.Text);
+            Save(window);
+            Assert.Equal(3, attempts);
             Assert.False(window.IsVisible);
         }
         finally { if (window.IsVisible) window.Close(); }
