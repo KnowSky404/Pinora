@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -48,7 +49,7 @@ internal partial class RecentWindow : Window
         CommandIcon.DescribeAction(EntryName, Ui.SessionName, Ui.SessionHint);
         Query.TextChanged += (_, _) => Refresh();
         Shape.SelectionChanged += (_, _) => Refresh();
-        Sort.SelectionChanged += (_, _) => Refresh();
+        Sort.SelectionChanged += (_, _) => SortVisible();
         List.MouseDoubleClick += (_, e) =>
         {
             if (e.OriginalSource is DependencyObject source &&
@@ -62,10 +63,32 @@ internal partial class RecentWindow : Window
         Refresh();
     }
 
+    private RecentImage[] VisibleEntries() =>
+        recent.Filter(Query.Text, (RecentShape)Shape.SelectedIndex, (RecentSort)Sort.SelectedIndex, StarredOnly.IsChecked == true);
+
+    private void SortVisible()
+    {
+        // Move existing items so WPF keeps the selection, name draft and zoomed preview.
+        if (List.ItemsSource is not ObservableCollection<RecentImage> items) return;
+        var ordered = VisibleEntries();
+        if (items.Count != ordered.Length || !ordered.All(items.Contains))
+        {
+            Refresh();
+            return;
+        }
+        for (int i = 0; i < ordered.Length; i++)
+        {
+            int from = items.IndexOf(ordered[i]);
+            if (from != i) items.Move(from, i);
+        }
+        if (List.SelectedItem != null)
+            List.ScrollIntoView(List.SelectedItem);
+    }
+
     private void Refresh(int selected = 0)
     {
-        var visible = recent.Filter(Query.Text, (RecentShape)Shape.SelectedIndex, (RecentSort)Sort.SelectedIndex, StarredOnly.IsChecked == true);
-        List.ItemsSource = visible;
+        var visible = VisibleEntries();
+        List.ItemsSource = new ObservableCollection<RecentImage>(visible);
         List.SelectedIndex = Math.Min(selected, visible.Length - 1);
         if (List.SelectedItem != null)
             List.ScrollIntoView(List.SelectedItem);
