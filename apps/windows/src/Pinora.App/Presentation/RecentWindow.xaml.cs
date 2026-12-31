@@ -286,6 +286,12 @@ internal partial class RecentWindow : Window
     {
         bool repeat = commandKeys.IsRepeat(e);
         if (!Panel.IsEnabled) return;
+        if (e.Key is Key.Enter or Key.Space && Keyboard.FocusedElement is Button &&
+            (repeat || Keyboard.Modifiers != ModifierKeys.None))
+        {
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
         {
             Query.Focus();

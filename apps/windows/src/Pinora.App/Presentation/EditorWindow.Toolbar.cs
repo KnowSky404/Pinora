@@ -54,18 +54,12 @@ public partial class EditorWindow
             if (!inline) FitToolbar(ActualWidth);
         };
         Closed += (_, _) => AnnotationMenu.IsOpen = false;
-        AnnotationMenu.PreviewKeyUp += commandKeys.Release;
+        commandKeys.Attach(AnnotationMenu);
         AnnotationMenu.PreviewKeyDown += (_, e) =>
         {
-            bool ignore = commandKeys.IsRepeat(e) || Keyboard.Modifiers != ModifierKeys.None;
-            if (e.Key is Key.Enter or Key.Space && ignore)
-            {
-                e.Handled = true;
-                return;
-            }
             if (e.Key != Key.Escape) return;
             e.Handled = true;
-            if (ignore) return;
+            if (e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None) return;
             AnnotationMenu.IsOpen = false;
             AnnotationMenu.PlacementTarget?.Focus();
         };

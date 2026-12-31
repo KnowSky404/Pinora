@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace Pinora.App.Presentation;
@@ -21,7 +22,20 @@ internal sealed class CommandKeyState
         };
     }
 
-    internal void Release(object sender, KeyEventArgs e) => held.Remove(ShortcutKeys.EventKey(e));
+    // Popups have a separate input route. Keep releases paired even when
+    // navigation moves focus into or out of a menu during a press.
+    internal void Attach(ContextMenu menu)
+    {
+        menu.PreviewKeyUp += Release;
+        menu.PreviewKeyDown += (_, e) =>
+        {
+            bool repeat = IsRepeat(e);
+            if (e.Key is Key.Enter or Key.Space && (repeat || Keyboard.Modifiers != ModifierKeys.None))
+                e.Handled = true;
+        };
+    }
+
+    private void Release(object sender, KeyEventArgs e) => held.Remove(ShortcutKeys.EventKey(e));
 
     internal bool IsRepeat(KeyEventArgs e)
     {

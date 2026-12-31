@@ -156,6 +156,7 @@ internal sealed partial class PinWindow : Window
             FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
             FontSize = 14, Padding = new Thickness(4), UseLayoutRounding = true
         };
+        commandKeys.Attach(menu);
         menu.SetResourceReference(BackgroundProperty, "Surface");
         menu.SetResourceReference(ForegroundProperty, "Ink");
         menu.SetResourceReference(BorderBrushProperty, "Outline");
