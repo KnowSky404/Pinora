@@ -113,7 +113,12 @@ public sealed class TrayAvailabilityTests
             if (!idle)
                 Assert.Contains(menu.Items.OfType<Forms.ToolStripMenuItem>(), item => item.Available &&
                     !item.Enabled && item.AccessibleName!.Contains(Ui.Chinese ? "完成或取消" : "Finish or cancel"));
-            Assert.True(Find(menu.Items, Ui.CancelCapture).Enabled);
+            string cancel = state.ImportBusy && !state.CaptureBusy
+                ? (Ui.Chinese ? "取消导入" : "Cancel import") : Ui.CancelCapture;
+            var cancelAction = Find(menu.Items, cancel);
+            Assert.True(cancelAction.Enabled);
+            Assert.Equal(cancel, cancelAction.Text);
+            Assert.Equal(cancel, cancelAction.ToolTipText);
             Assert.True(Find(menu.Items, Ui.ExitPinora).Enabled);
             Assert.True(Find(menu.Items, Ui.Chinese ? "定位上次快存文件" : "Show last quick save in folder").Enabled);
             var restore = menu.Items.OfType<Forms.ToolStripMenuItem>().Single(item =>
@@ -144,6 +149,38 @@ public sealed class TrayAvailabilityTests
         state = default;
         Check(true, true);
         Assert.Equal(5, calls);
+    });
+
+    [Fact]
+    public Task ClickWhileBusyCannotRunAfterReturningToIdle() => StaThread.Run(() =>
+    {
+        int captures = 0, imports = 0;
+        var state = default(TrayAvailability);
+        using var tray = new TrayIcon(() => captures++, () => { }, 0, import: _ => imports++, availability: () => state);
+        var menu = tray.Menu;
+        menu.Show(20, 20);
+        var open = Find(menu.Items, Ui.PinImageFileDialog);
+        Assert.True(open.Enabled);
+        state = new(false, true, false);
+        open.PerformClick();
+        state = default;
+        menu.Close();
+        Drain();
+        Assert.Equal(0, imports);
+
+        menu.Show(20, 20);
+        var capture = Find(menu.Items, Ui.CaptureRegion);
+        Assert.True(capture.Enabled);
+        state = new(false, false, true);
+        capture.PerformClick();
+        state = default;
+        Drain();
+        Assert.Equal(0, captures);
+        menu.Show(20, 20);
+        open.PerformClick();
+        menu.Close();
+        Drain();
+        Assert.Equal(1, imports);
     });
 
     [Fact]

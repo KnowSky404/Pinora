@@ -96,15 +96,16 @@ internal sealed class TrayIcon : IDisposable
         };
         if (action != null)
         {
-            // The app may have become busy after Opening or while the dispatcher was queued.
-            void Execute()
-            {
-                if (requirement == null || Allowed(requirement.Value, State)) action();
-            }
+            bool CanRun() => requirement == null || Allowed(requirement.Value, State);
             item.Click += (_, _) =>
             {
-                if (later) dispatcher.InvokeAsync(Execute, DispatcherPriority.Background);
-                else Execute();
+                // Never defer a click made while busy, even if the app becomes idle again.
+                if (!CanRun()) return;
+                if (!later) action();
+                else dispatcher.InvokeAsync(() =>
+                {
+                    if (CanRun()) action();
+                }, DispatcherPriority.Background);
             };
         }
         return item;
@@ -147,6 +148,7 @@ internal sealed class TrayIcon : IDisposable
                 warning.Enabled = false;
                 Menu.Items.Add(unavailable = warning);
             }
+            var cancelCommand = cancel == null ? null : Command(Ui.CancelCapture, cancel);
             if (availability != null)
             {
                 var hint = Command("");
@@ -160,12 +162,18 @@ internal sealed class TrayIcon : IDisposable
                     string reason = state.Hint;
                     hint.Text = hint.AccessibleName = hint.ToolTipText = reason;
                     hint.Available = reason.Length != 0;
+                    if (cancelCommand != null)
+                    {
+                        string label = state.ImportBusy && !state.CaptureBusy
+                            ? (Ui.Chinese ? "取消导入" : "Cancel import") : Ui.CancelCapture;
+                        cancelCommand.Text = cancelCommand.AccessibleName = cancelCommand.ToolTipText = label;
+                    }
                 };
             }
             if (graphics != null)
                 AddLater(Ui.CaptureViaWindowsGraphicsCapture, graphics, Requirement.Tool);
-            if (cancel != null)
-                Menu.Items.Add(Command(Ui.CancelCapture, cancel));
+            if (cancelCommand != null)
+                Menu.Items.Add(cancelCommand);
             if (translate != null || recent != null || board != null)
                 Menu.Items.Add(new Forms.ToolStripSeparator());
             if (translate != null)
