@@ -68,7 +68,8 @@ internal static class TextPin
     public static void EditCard(PinWindow owner, PixelColor current, bool protect, Action<ImportedImage> apply)
     {
         var input = new TextBox { Text = current.Format(SampleFormat.Hex), Padding = new Thickness(5), MaxLength = 60 };
-        var output = new TextBlock { Margin = new Thickness(0, 8, 0, 8) };
+        AutomationProperties.SetName(input, Ui.Chinese ? "色卡颜色" : "Card color");
+        var output = new TextBlock { Margin = new Thickness(0, 8, 0, 8), TextWrapping = TextWrapping.Wrap };
         string warning = Ui.Chinese
             ? "确认替换为纯色色卡。这会永久删除当前图像上的所有标注，无法撤销。"
             : "Replace with a solid color and permanently delete all annotations on this image. This cannot be undone.";
@@ -83,8 +84,20 @@ internal static class TextPin
         var dialog = new Window
         {
             Title = Ui.PinoraEditColor, Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Width = 320, SizeToContent = SizeToContent.Height,
-            Content = new StackPanel { Margin = new Thickness(16), Children = { input, output, confirm, save, cancel } }
+            Width = 320, MinWidth = 240, SizeToContent = SizeToContent.Height,
+            Content = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = new StackPanel { Margin = new Thickness(16), Children = { input, output, confirm, save, cancel } }
+            }
+        };
+        dialog.SetResourceReference(FrameworkElement.StyleProperty, "Dialog");
+        DialogLayout.Track(dialog, followContentSize: true);
+        dialog.Loaded += (_, _) =>
+        {
+            input.Focus();
+            input.SelectAll();
         };
 
         bool NeedsConfirmation(PixelColor rgb) => protect && rgb != current;

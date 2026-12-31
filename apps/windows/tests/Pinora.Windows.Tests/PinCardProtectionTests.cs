@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -69,7 +70,7 @@ public sealed class PinCardProtectionTests
             timer.Stop();
             try
             {
-                var panel = Assert.IsType<StackPanel>(dialog.Content);
+                var panel = Assert.IsType<StackPanel>(Assert.IsType<ScrollViewer>(dialog.Content).Content);
                 act(panel, panel.Children.OfType<TextBox>().Single(),
                     panel.Children.OfType<Button>().Single(b => Equals(b.Content, Ui.Apply)));
                 visited = true;
@@ -127,6 +128,44 @@ public sealed class PinCardProtectionTests
             var editor = Editor(pin);
             Assert.NotNull(editor.Layer.Hit(new(25, 25)));
             editor.Close();
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
+    public Task WarningFitsNearTheBottomAndCommandsRemainReachableInSmallWindows() => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+        var pins = new PinWindows();
+        try
+        {
+            var pin = Card(pins);
+            Annotate(pin);
+            var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+            NativeDesktop.PlaceWindow(new WindowInteropHelper(pin).Handle,
+                new PixelRect(work.X + 10, work.Bottom - 100, 160, 100));
+            Edit(pin, (panel, input, apply) =>
+            {
+                var dialog = Window.GetWindow(input)!;
+                var handle = new WindowInteropHelper(dialog).Handle;
+                Assert.NotEmpty(AutomationProperties.GetName(input));
+                input.Text = "#234";
+                dialog.UpdateLayout();
+                dialog.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                var bounds = PinDesktop.Bounds(handle)!.Value;
+                Assert.Equal(bounds, bounds.Intersect(work));
+                var warning = panel.Children.OfType<CheckBox>().Single();
+                Assert.True(warning.IsVisible);
+                Assert.False(apply.IsEnabled);
+                dialog.SizeToContent = SizeToContent.Manual;
+                dialog.Height = 180;
+                dialog.UpdateLayout();
+                var scroll = Assert.IsType<ScrollViewer>(dialog.Content);
+                var cancel = panel.Children.OfType<Button>().Single(b => b.IsCancel);
+                cancel.BringIntoView();
+                StaThread.Until(() => scroll.VerticalOffset > 0);
+                Assert.True(cancel.TranslatePoint(new Point(0, cancel.ActualHeight), scroll).Y <= scroll.ActualHeight + 1);
+            });
         }
         finally { pins.CloseAll(); }
     });
