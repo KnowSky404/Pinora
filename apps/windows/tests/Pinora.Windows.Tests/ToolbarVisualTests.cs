@@ -35,15 +35,10 @@ public sealed class ToolbarVisualTests
             Assert.True(window.CaptureGuide.IsVisible && window.CanvasKeys.IsVisible);
             Assert.InRange(window.CaptureGuide.ActualWidth, 190, window.PageScroll.ViewportWidth);
             Assert.True(window.PageScroll.ScrollableHeight > 0);
-            // Render in the guide's own coordinates, independent of the scroll offset and viewport clip.
-            var guide = window.CaptureGuide;
-            var bounds = new Rect(guide.RenderSize);
-            var visual = new DrawingVisual();
-            using (var context = visual.RenderOpen())
-                context.DrawRectangle(new VisualBrush(guide) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = bounds }, null, bounds);
-            var sample = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width * 1.25),
-                (int)Math.Ceiling(bounds.Height * 1.25), 120, 120, PixelFormats.Pbgra32);
-            sample.Render(visual);
+            // The expander carries its offset down the scroll page. Its template root starts at (0, 0).
+            var frame = Assert.IsType<Border>(VisualTreeHelper.GetChild(window.CaptureGuide, 0));
+            Assert.Equal(window.CaptureGuide.RenderSize, frame.RenderSize);
+            var sample = Render(frame, 1.25);
             SaveBitmap(sample, $"capture-guide-{width}", dark);
             var background = ((SolidColorBrush)window.Resources["Surface"]).Color;
             var hover = ((SolidColorBrush)window.Resources["Hover"]).Color;
@@ -94,14 +89,18 @@ public sealed class ToolbarVisualTests
             host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
     }
 
-    private static void SaveSample(FrameworkElement mat, string name, bool dark, double scale)
+    private static RenderTargetBitmap Render(FrameworkElement mat, double scale)
     {
-        var directory = Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES");
-        if (string.IsNullOrEmpty(directory)) return;
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(mat.ActualWidth * scale),
             (int)Math.Ceiling(mat.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(mat);
-        SaveBitmap(bitmap, name, dark);
+        return bitmap;
+    }
+
+    private static void SaveSample(FrameworkElement mat, string name, bool dark, double scale)
+    {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES")))
+            SaveBitmap(Render(mat, scale), name, dark);
     }
 
     private static void SaveBitmap(BitmapSource bitmap, string name, bool dark)

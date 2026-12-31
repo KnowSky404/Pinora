@@ -45,6 +45,7 @@ public sealed class CaptureGuideTests
                 var peer = UIElementAutomationPeer.CreatePeerForElement(guide);
                 Assert.Equal(Ui.Chinese ? "截图与标注快捷键" : "Capture and annotation shortcuts", peer.GetName());
                 var toggle = Descendants<ToggleButton>(guide).First();
+                Assert.InRange(toggle.ActualWidth, guide.ActualWidth - 4, guide.ActualWidth);
                 Assert.True(toggle.Focus());
                 Press(toggle, Key.Enter);
                 window.UpdateLayout();

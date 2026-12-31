@@ -178,7 +178,7 @@
                                         <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
                                                 BorderThickness="1" CornerRadius="8">
                                             <StackPanel>
-                                                <ToggleButton x:Name="HeaderSite" Content="{TemplateBinding Header}"
+                                                <ToggleButton x:Name="HeaderSite" Content="{TemplateBinding Header}" HorizontalAlignment="Stretch"
                                                               IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                                                     <ToggleButton.Template>
                                                         <ControlTemplate TargetType="ToggleButton">
