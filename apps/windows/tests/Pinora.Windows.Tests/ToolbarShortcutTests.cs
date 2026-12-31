@@ -113,7 +113,7 @@ public sealed class ToolbarShortcutTests
             Assert.Equal(!pin, editor.ExportButton.IsEnabled);
             Open(bar, "AnnotationGroup-drawing", editor.AnnotationMenu);
             var select = CheckItem(editor.AnnotationMenu, "AnnotationToolSelect", "V");
-            Assert.Equal(Ui.Select, AutomationProperties.GetHelpText(select));
+            Assert.Equal(inline ? $"{Ui.Select}\n{Ui.PickMark}" : Ui.Select, AutomationProperties.GetHelpText(select));
             CheckItem(editor.AnnotationMenu, "AnnotationAction-annotate", "");
             CheckItem(editor.AnnotationMenu, "AnnotationToolPolyline", "");
             Open(bar, "AnnotationGroup-file", editor.AnnotationMenu);
@@ -125,6 +125,7 @@ public sealed class ToolbarShortcutTests
             Pump();
             host.Width = 290;
             host.UpdateLayout();
+            if (inline) Assert.InRange(host.ActualWidth, 289, 291);
             editor.FitToolbar(210);
             host.UpdateLayout();
             if (pin) CheckKey(ButtonById(bar, "AnnotationApplyToPin"), "Ctrl+T");
@@ -138,7 +139,7 @@ public sealed class ToolbarShortcutTests
             if (pin) Assert.Equal(Ui.Chinese ? "应用到当前贴图" : "Apply to pin", apply.Header);
             foreach (string id in new[] { "ocr", "scan", "upload", "history", "size", "scroll", "options" })
                 CheckItem(editor.AnnotationMenu, "AnnotationAction-" + id, "");
-            if (!pin) ToolbarVisualTests.SaveMenuSample(editor.AnnotationMenu, $"editor-more-{locale}");
+            ToolbarVisualTests.SaveMenuSample(editor.AnnotationMenu, pin ? $"pin-more-{locale}" : $"editor-more-{locale}");
             Assert.Equal(0, outputs);
         }
         finally
