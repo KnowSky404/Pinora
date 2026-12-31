@@ -321,12 +321,14 @@ public partial class EditorWindow
             if (!e.IsRepeat) DuplicateSelection();
             return true;
         }
+        // Property controls must not delete the selected mask and return focus to the canvas.
+        if (Keyboard.FocusedElement != surface) return false;
         if (e.Key is Key.Delete or Key.Back && modifiers == ModifierKeys.None)
         {
             DeleteSelection();
             return true;
         }
-        if (Keyboard.FocusedElement != surface || modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return false;
+        if (modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return false;
         int step = modifiers == ModifierKeys.Shift ? 10 : 1;
         switch (e.Key)
         {

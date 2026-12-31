@@ -125,6 +125,48 @@ public sealed class AnnotationDeletionTests
         finally { editor.Close(); }
     });
 
+    [Theory]
+    [InlineData(Key.Delete)]
+    [InlineData(Key.Back)]
+    public Task PinToolbarCannotRemoveOrCommitTheDraftMask(Key key) => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var source = new Whiteboard(480, 260, false).Create();
+        var pins = new PinWindows();
+        try
+        {
+            var pin = pins.Add(source, NativeDesktop.CursorPosition());
+            pin.EditPin();
+            var editor = Assert.Single(pin.OwnedWindows.OfType<EditorWindow>());
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            var apply = layer.ApplyEffect(MarkTool.Blur, new Rect(4, 4, 48, 48), 4, false, default);
+            StaThread.Until(() => apply.IsCompleted);
+            apply.GetAwaiter().GetResult();
+            var point = new Point(18, 18);
+            var mask = layer.Hit(point);
+            Assert.NotNull(mask);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(point);
+            editor.UpdateLayout();
+            Assert.True(editor.EditEffectSize.Focus());
+            Press(key);
+            Press(Key.Enter);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.True(editor.IsVisible && !editor.Accepted);
+            Assert.Same(editor.EditEffectSize, Keyboard.FocusedElement);
+            Assert.Same(mask, layer.Hit(point));
+            Assert.Same(source, pin.Snapshot().Image);
+            Assert.True(pin.Activate());
+            editor.FocusDrawing();
+            Press(key);
+            Assert.Null(layer.Hit(point));
+            Click(editor.Undo);
+            Assert.Same(mask, layer.Hit(point));
+        }
+        finally { pins.CloseAll(); }
+    });
+
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static void Press(Key key)
