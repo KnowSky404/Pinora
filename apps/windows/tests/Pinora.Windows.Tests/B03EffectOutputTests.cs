@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -46,7 +47,10 @@ public sealed class B03EffectOutputTests
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void Request(Window owner, Button output, bool? apply)
+    private static void Request(Window owner, Button output, bool? apply) =>
+        Assert.Equal(apply.HasValue, Respond(owner, output, apply == true));
+
+    private static bool Respond(Window owner, Button output, bool apply)
     {
         // Exercise the actual modal prompt, including its reparented inline owner.
         bool shown = false;
@@ -59,14 +63,232 @@ public sealed class B03EffectOutputTests
             {
                 Assert.Equal(Ui.Chinese ? "应用并继续" : "Apply and continue", dialog.Apply.Content);
                 Assert.Equal(Ui.Chinese ? "返回编辑" : "Return to editing", dialog.Back.Content);
-                Click(apply == true ? dialog.Apply : dialog.Back);
+                Click(apply ? dialog.Apply : dialog.Back);
             }
             finally { if (dialog.IsVisible) dialog.Close(); }
         }, DispatcherPriority.ApplicationIdle);
         Click(output);
         Wait(response.Task);
-        Assert.Equal(apply.HasValue, shown);
+        return shown;
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetKeyboardState([Out] byte[] state);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetKeyboardState(byte[] state);
+
+    private static bool Shortcut(UIElement control, Key key)
+    {
+        Assert.Same(control, Keyboard.FocusedElement);
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(control)!, 0, key)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        // Change only this STA thread's modifier state for one routed event.
+        var original = new byte[256];
+        Assert.True(GetKeyboardState(original));
+        var keys = new byte[256];
+        keys[0x11] = keys[0xa2] = 0x80;
+        if (key == Key.Z) keys[0x10] = keys[0xa0] = 0x80;
+        try
+        {
+            Assert.True(SetKeyboardState(keys));
+            Assert.Equal(key == Key.Z ? ModifierKeys.Control | ModifierKeys.Shift : ModifierKeys.Control, Keyboard.Modifiers);
+            control.RaiseEvent(args);
+        }
+        finally { Assert.True(SetKeyboardState(original)); }
+        return args.Handled;
+    }
+
+    [Theory]
+    [InlineData(Key.Y, false, false)]
+    [InlineData(Key.Z, true, false)]
+    [InlineData(Key.Y, true, true)]
+    [InlineData(Key.Z, false, true)]
+    public Task RedoNeverSkipsConfirmationOrCopiesThePreviousMask(Key key, bool ellipse, bool hasRedo) => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var outputs = new List<byte[]>();
+        var editor = new EditorWindow(Image(), (_, image, _) =>
+        {
+            outputs.Add(Pixels(image));
+            return Task.FromResult(false);
+        });
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            Wait(layer.ApplyEffect(MarkTool.Mosaic, new Rect(4, 4, 36, 36), 2, false, default));
+            if (hasRedo)
+            {
+                var extra = layer.Create(MarkTool.Rectangle, [new(1, 1), new(46, 46)], Brushes.Black, 2, "");
+                layer.Add(extra.Tool, extra);
+                Click(editor.Undo);
+            }
+            var mask = layer.Hit(new(20, 20))!;
+            var old = layer.FlattenAsync(default);
+            Wait(old);
+            var expected = layer.DraftCopy();
+            int size = ellipse ? 2 : 12;
+            Wait(expected.EditEffect(mask, size, ellipse, default));
+            var applied = expected.FlattenAsync(default);
+            Wait(applied);
+            Assert.NotEqual(Pixels(old.Result), Pixels(applied.Result));
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(new(20, 20));
+            editor.UpdateLayout();
+            Control input = ellipse ? editor.EditEllipse : editor.EditEffectSize;
+            Assert.True(input.Focus());
+            void Edit(bool changed)
+            {
+                if (ellipse) editor.EditEllipse.IsChecked = changed;
+                else editor.EditEffectSize.Value = changed ? size : 2;
+                Assert.Equal(hasRedo && !changed, editor.Redo.IsEnabled);
+            }
+            Edit(true);
+            Edit(false);
+            Edit(true);
+
+            Assert.True(Shortcut(input, key));
+            Click(editor.Redo);
+            Assert.Empty(outputs);
+            bool stillFocused = input.IsKeyboardFocused;
+            bool asked = Respond(editor, editor.CopyCommand, false);
+            Until(() => editor.IsEnabled);
+            bool sentPrevious = outputs.Any(image => image.SequenceEqual(Pixels(old.Result)));
+            Assert.False(sentPrevious, "Copy returned the previous mosaic without confirming the pending edit.");
+            Assert.True(asked);
+            Assert.Empty(outputs);
+            Assert.True(stillFocused);
+            Assert.False(editor.Redo.IsEnabled);
+            Assert.Equal(hasRedo, layer.CanRedo);
+            Assert.Same(mask, layer.Hit(new(20, 20)));
+            Assert.Equal(size, editor.EditEffectSize.Value);
+            Assert.Equal(ellipse, editor.EditEllipse.IsChecked);
+            Request(editor, editor.CopyCommand, true);
+            Until(() => editor.IsEnabled && outputs.Count != 0);
+            Assert.Equal(Pixels(applied.Result), Assert.Single(outputs));
+            Assert.False(layer.CanRedo);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData(Key.Y)]
+    [InlineData(Key.Z)]
+    public Task UnavailableRedoKeepsCleanSelectionAndUndoDiscardsOnlyTheDraft(Key key) => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(Image(), (_, _, _) => throw new InvalidOperationException());
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            var rect = layer.Create(MarkTool.Rectangle, [new(2, 2), new(38, 38)], Brushes.Black, 2, "");
+            layer.Add(rect.Tool, rect);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(new(20, 2));
+            editor.UpdateLayout();
+            Assert.True(editor.EditWidth.Focus());
+            Assert.False(editor.Redo.IsEnabled);
+            Assert.True(Shortcut(editor.EditWidth, key));
+            Assert.Same(editor.EditWidth, Keyboard.FocusedElement);
+            Assert.True(editor.SelectionBar.IsVisible);
+            editor.EditWidth.Value = 8;
+            Click(editor.Undo);
+            Assert.Same(rect, layer.Hit(new(20, 2)));
+            Assert.False(editor.SelectionBar.IsVisible);
+            Click(editor.Undo);
+            Assert.True(editor.Redo.IsEnabled);
+            Assert.Null(layer.Hit(new(20, 2)));
+        }
+        finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData(Key.Y, true)]
+    [InlineData(Key.Z, false)]
+    public Task RedoPreservesPendingTextAndInvalidInputUntilCancelled(Key key, bool invalid) => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(new Whiteboard(640, 320, false).Create(), (_, _, _) => throw new InvalidOperationException());
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            var label = layer.Create(MarkTool.Text, [new(20, 40)], Brushes.Black, 3, "before");
+            layer.Add(label.Tool, label);
+            var extra = layer.Create(MarkTool.Rectangle, [new(200, 40), new(240, 90)], Brushes.Black, 2, "");
+            layer.Add(extra.Tool, extra);
+            Click(editor.Undo);
+            Assert.True(editor.Redo.IsEnabled);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(new(label.Bounds.Left + 2, label.Bounds.Top + 2));
+            editor.UpdateLayout();
+            Assert.True(editor.EditText.Focus());
+            if (!invalid) editor.EditText.Text = "after";
+            Assert.False(Shortcut(editor.EditText, key));
+            if (invalid) editor.EditColor.Text = "#XYZXYZ";
+            Assert.True(editor.EditFontPixels.Focus());
+            Assert.False(editor.EditFontPixels.IsDropDownOpen);
+            Assert.True(Shortcut(editor.EditFontPixels, key));
+            Assert.Equal(invalid ? "before" : "after", editor.EditText.Text);
+            if (invalid) Assert.Equal("#XYZXYZ", editor.EditColor.Text);
+            Assert.Same(editor.EditFontPixels, Keyboard.FocusedElement);
+            Assert.Equal(!invalid, editor.ApplyEdit.IsEnabled);
+            Assert.False(editor.Redo.IsEnabled);
+            Assert.True(layer.CanRedo);
+            Click(editor.CancelEdit);
+            Assert.True(editor.Redo.IsEnabled);
+            editor.FocusDrawing();
+            Assert.True(Shortcut(Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement), key));
+            Assert.Same(extra, layer.Hit(new(220, 40)));
+            Assert.False(editor.Redo.IsEnabled);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData(Key.S)]
+    [InlineData(Key.C)]
+    public Task DeclinedOutputWithACleanSelectionLeavesRedoUsable(Key key) => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new List<CaptureAction>();
+        var editor = new EditorWindow(Image(), (action, _, _) => { attempts.Add(action); return pending.Task; });
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            var rect = layer.Create(MarkTool.Rectangle, [new(2, 2), new(38, 38)], Brushes.Black, 2, "");
+            layer.Add(rect.Tool, rect);
+            var extra = layer.Create(MarkTool.Line, [new(10, 20), new(30, 20)], Brushes.Black, 2, "");
+            layer.Add(extra.Tool, extra);
+            Click(editor.Undo);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(new(20, 2));
+            editor.UpdateLayout();
+            Assert.True(editor.EditWidth.Focus());
+            Assert.True(editor.Redo.IsEnabled);
+            Assert.True(Shortcut(editor.EditWidth, key));
+            Until(() => attempts.Count != 0);
+            Assert.False(editor.IsEnabled);
+            Assert.Equal(key == Key.S ? CaptureAction.Save : CaptureAction.Copy, Assert.Single(attempts));
+            pending.SetResult(false);
+            Until(() => editor.IsEnabled);
+            Assert.True(editor.Redo.IsEnabled);
+            Click(editor.Redo);
+            Assert.Same(extra, layer.Hit(new(20, 20)));
+            Assert.False(editor.Redo.IsEnabled);
+        }
+        finally
+        {
+            pending.TrySetResult(false);
+            editor.Close();
+        }
+    });
 
     [Theory]
     [InlineData("Mosaic", "Copy", "inline")]
