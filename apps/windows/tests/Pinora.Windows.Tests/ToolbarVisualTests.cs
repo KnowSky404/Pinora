@@ -14,6 +14,33 @@ namespace Pinora.Windows.Tests;
 public sealed class ToolbarVisualTests
 {
     [Theory]
+    [InlineData("zh-CN", 780, false)]
+    [InlineData("en-US", 540, true)]
+    public Task CaptureGuideFitsThePageAndUsesTheCurrentTheme(string language, int width, bool dark) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var window = new PreferencesWindow(new() { EditOnDone = dark, DoubleClickCopy = !dark }, _ => Assert.Fail(),
+            startCapture: () => Assert.Fail())
+        {
+            Width = width, Height = 610, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14
+        };
+        try
+        {
+            ApplyTheme(window, dark);
+            window.SetResourceReference(Control.ForegroundProperty, "Ink");
+            window.Show();
+            window.CaptureGuide.IsExpanded = true;
+            window.UpdateLayout();
+            Assert.True(window.CaptureGuide.IsVisible && window.CanvasKeys.IsVisible);
+            Assert.InRange(window.CaptureGuide.ActualWidth, 190, window.PageScroll.ViewportWidth);
+            Assert.True(window.PageScroll.ScrollableHeight > 0);
+            SaveSample(window.CaptureGuide, $"capture-guide-{width}", dark, 1.25);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task SettingsSidebarRendersSelectedToolbarPage(bool dark) => StaThread.Run(() =>
