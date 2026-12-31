@@ -386,7 +386,7 @@ public sealed class ToolbarVisualTests
         finally { host.Close(); }
     });
 
-    private static void ApplyTheme(Window host, bool dark)
+    internal static void ApplyTheme(Window host, bool dark)
     {
 #pragma warning disable WPF0001
         host.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
@@ -395,7 +395,7 @@ public sealed class ToolbarVisualTests
             host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
     }
 
-    private static void ApplyDialogStyles(Window host)
+    internal static void ApplyDialogStyles(Window host)
     {
         // Each test owns an STA, so do not create a process-wide Application. Use only
         // styles embedded from the app at build time, with the test window's own palette.
