@@ -386,7 +386,7 @@ public sealed class ToolbarVisualTests
         finally { host.Close(); }
     });
 
-    private static void ApplyTheme(Window host, bool dark)
+    internal static void ApplyTheme(Window host, bool dark)
     {
 #pragma warning disable WPF0001
         host.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
@@ -395,7 +395,7 @@ public sealed class ToolbarVisualTests
             host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
     }
 
-    private static void ApplyDialogStyles(Window host)
+    internal static void ApplyDialogStyles(Window host)
     {
         // Each test owns an STA, so do not create a process-wide Application. Use only
         // styles embedded from the app at build time, with the test window's own palette.
@@ -408,6 +408,141 @@ public sealed class ToolbarVisualTests
         using var reader = styles.CreateReader();
         host.Resources.MergedDictionaries.Add(
             Assert.IsType<ResourceDictionary>(System.Windows.Markup.XamlReader.Load(reader)));
+    }
+
+    [Theory]
+    [InlineData("zh-CN", false)]
+    [InlineData("en-US", true)]
+    [InlineData("zh-CN", true)]
+    [InlineData("en-US", false)]
+    public Task PrimaryFocusOnCaptureAndSaveHasContrast(string language, bool dark) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), _ => LoginStartupState.Off,
+            startCapture: () => Assert.Fail(), remoteSlots: new RemoteSettingsDraftTests.MemorySlots())
+        {
+            Width = 540, Height = 360, FontSize = 14, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI")
+        };
+        try
+        {
+            ApplyTheme(window, dark);
+            ApplyDialogStyles(window);
+            window.SetResourceReference(Control.ForegroundProperty, "Ink");
+            var root = Assert.IsType<DockPanel>(window.Content);
+            root.IsHitTestVisible = false; // Keep the real pointer out of keyboard-only samples.
+            window.Show();
+            foreach (var button in new[] { window.CaptureNow, window.SaveButton })
+            {
+                Assert.True(button.Focus());
+                window.UpdateLayout();
+                string name = button == window.CaptureNow ? "start" : "save";
+                SaveSample(root, $"focus-{name}-{language}-540", dark, 1.25);
+                AssertPrimaryFocus(button);
+                var host = button == window.CaptureNow ? (FrameworkElement)window.PageScroll : root;
+                var p = button.TranslatePoint(default, host);
+                Assert.InRange(p.X, -1, host.ActualWidth - button.ActualWidth + 1);
+                Assert.InRange(p.Y, -1, host.ActualHeight - button.ActualHeight + 1);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("zh-CN", false)]
+    [InlineData("en-US", true)]
+    public Task PrimaryFocusOnEditUsesTheSamePalette(string language, bool dark) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var history = new RecentImages();
+        history.Configure(true, 3);
+        history.Restore([new(new Whiteboard(480, 280, false).Create(), new(2026, 12, 30, 9, 30, 0))]);
+        var gallery = new RecentWindow(history)
+        {
+            Width = 540, Height = 480, FontSize = 14, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI")
+        };
+        try
+        {
+            ApplyTheme(gallery, dark);
+            ApplyDialogStyles(gallery);
+            gallery.SetResourceReference(Control.ForegroundProperty, "Ink");
+            gallery.Panel.SetResourceReference(Panel.BackgroundProperty, "CanvasBrush");
+            gallery.Panel.IsHitTestVisible = false;
+            gallery.Show();
+            Assert.True(gallery.Edit.Focus());
+            gallery.UpdateLayout();
+            SaveBitmap(GalleryFrame(gallery.Panel, 1.25), $"focus-edit-{language}-540", dark);
+            AssertPrimaryFocus(gallery.Edit);
+        }
+        finally { gallery.Close(); }
+    });
+
+    private sealed class TestPrimaryButton : Button
+    {
+        public void SetPressed(bool pressed) => IsPressed = pressed;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PrimaryFocusRemainsLegibleDuringKeyboardPress(bool dark) => StaThread.Run(() =>
+    {
+        var button = new TestPrimaryButton { Content = "Save", MinWidth = 84, IsHitTestVisible = false };
+        button.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
+        var host = new Window { Content = button, SizeToContent = SizeToContent.WidthAndHeight, FontSize = 14 };
+        try
+        {
+            ApplyTheme(host, dark);
+            ApplyDialogStyles(host);
+            host.Show();
+            Assert.True(button.Focus());
+            // Exercise the real template state without injecting input or invoking the command.
+            button.SetPressed(true);
+            host.UpdateLayout();
+            Assert.True(button.IsPressed);
+            var face = Assert.IsType<Border>(button.Template.FindName("Face", button));
+            Assert.Same(host.Resources["Selected"], face.Background);
+            AssertPrimaryFocus(button);
+            foreach (var key in Appearance.Palette(false).Keys)
+                host.Resources[key] = Appearance.ContrastBrush(key);
+            host.UpdateLayout();
+            Assert.Same(SystemColors.WindowBrush, face.Background);
+            Assert.Same(SystemColors.WindowTextBrush, button.Foreground);
+            Assert.Same(SystemColors.WindowTextBrush, FocusRing(button).BorderBrush);
+            button.SetPressed(false);
+            host.UpdateLayout();
+            Assert.Same(SystemColors.HighlightBrush, face.Background);
+            Assert.Same(SystemColors.HighlightTextBrush, FocusRing(button).BorderBrush);
+        }
+        finally { host.Close(); }
+    });
+
+    private static Border FocusRing(Button button) => Assert.IsType<Border>(button.Template.FindName("FocusRing", button));
+
+    private static void AssertPrimaryFocus(Button button)
+    {
+        Assert.True(button.IsKeyboardFocused && !button.IsMouseOver);
+        var ring = FocusRing(button);
+        var face = Assert.IsType<Border>(button.Template.FindName("Face", button));
+        Assert.True(ring.IsVisible && !ring.IsHitTestVisible);
+        Assert.True(ring.BorderThickness.Top >= 2);
+        // WPF's ScRGB components are linear. Check the rendered state's adjacent colors,
+        // including the pressed background, rather than the style's default resources.
+        static double Light(Brush brush)
+        {
+            var c = Assert.IsType<SolidColorBrush>(brush).Color;
+            Assert.Equal(255, c.A);
+            return .2126 * c.ScR + .7152 * c.ScG + .0722 * c.ScB + .05;
+        }
+        double surface = Light(face.Background);
+        double Ratio(Brush brush) => Math.Max(surface, Light(brush)) / Math.Min(surface, Light(brush));
+        Assert.True(Ratio(ring.BorderBrush) >= 3, $"Ring contrast {Ratio(ring.BorderBrush):F2}");
+        Assert.True(Ratio(button.Foreground) >= 4.5, $"Label contrast {Ratio(button.Foreground):F2}");
+        var start = ring.TranslatePoint(default, button);
+        Assert.True(start.X >= 1 && start.Y >= 1);
+        Assert.True(start.X + ring.ActualWidth <= button.ActualWidth - 1);
+        Assert.True(start.Y + ring.ActualHeight <= button.ActualHeight - 1);
     }
 
     [Theory]

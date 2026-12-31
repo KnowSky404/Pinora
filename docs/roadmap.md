@@ -3,6 +3,7 @@
 ## Windows 0.10 · 多屏与交互
 
 - Alpha.10 [首次截图与入镜范围 S1–S4](../specs/features/windows-first-capture.md) 让用户在首次点击前看清设置是否入镜、延时和取消方法。
+- Alpha.10 [主按钮的键盘焦点 F1–F4](../specs/features/windows-primary-focus.md) 区分当前焦点和默认操作，保障按钮按下时仍看得清文字。
 
 - Alpha.10 [设置中的版本标识 D1–D4](../specs/features/windows-settings-edition.md) 从设置页识别当前安装的版本，区分本机应用与检查更新的范围。
 
