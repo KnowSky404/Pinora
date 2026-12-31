@@ -260,4 +260,65 @@ public sealed class OverlayCommandReleaseTests
             Assert.Equal(Area(windows[0]), result.GetAwaiter().GetResult()?.Bounds);
             Assert.Null(session.HistoryImage);
         }, replay: true);
+
+    [Fact]
+    public Task ClosingExactFieldsWithQHeldCannotQuickSaveTheSelection() =>
+        Check((_, windows, actions, result) =>
+        {
+            var overlay = windows[0];
+            Down(Copy(overlay), Key.G);
+            Assert.True(overlay.EditingSize);
+            var field = Assert.IsType<TextBox>(Keyboard.FocusedElement);
+            Up(field, Key.G);
+            HoldQAfterControl(field);
+            Down(field, Key.Escape, ModifierKeys.None, Key.Q);
+            Assert.False(overlay.EditingSize);
+            var copy = Copy(overlay);
+            Up(copy, Key.Escape, ModifierKeys.None, Key.Q);
+            Assert.False(Down(copy, Key.Q).IsRepeat);
+            Up(copy, Key.Q);
+            Assert.Empty(actions);
+            Assert.False(result.IsCompleted);
+            Down(copy, Key.Q);
+            Up(copy, Key.Q);
+            Assert.Equal(CaptureAction.QuickSave, Assert.Single(actions));
+            Assert.True(result.IsCompletedSuccessfully);
+            Assert.Equal(Area(overlay), result.GetAwaiter().GetResult()?.Bounds);
+        });
+
+    [Fact]
+    public Task ReleasingControlWithEnterHeldCannotActivateQuickSaveMenuItem() =>
+        Check((_, windows, actions, result) =>
+        {
+            var overlay = windows[0];
+            var strip = Assert.IsType<ToolbarStrip>(Copy(overlay).Parent);
+            var more = strip.Children.OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMore");
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var menu = overlay.MoreMenu;
+            try
+            {
+                void Pump() => overlay.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Pump();
+                Assert.True(menu.IsOpen);
+                var item = menu.Items.OfType<MenuItem>().Single(i =>
+                    AutomationProperties.GetAutomationId(i) == "CaptureQuickSaveMenuItem");
+                Assert.True(item.Focus());
+                Down(item, Key.LeftCtrl, ModifierKeys.Control);
+                Assert.True(Down(item, Key.Enter, ModifierKeys.Control).Handled);
+                Up(item, Key.LeftCtrl, ModifierKeys.None, Key.Enter);
+                Assert.False(Down(item, Key.Enter).IsRepeat);
+                // WPF can post the menu click after the key event returns.
+                WithKeys(ModifierKeys.None, Pump, Key.Enter);
+                Assert.Empty(actions);
+                Assert.False(result.IsCompleted);
+                Assert.True(menu.IsOpen);
+                Up(item, Key.Enter);
+                Down(item, Key.Enter);
+                Pump();
+                Assert.Equal(CaptureAction.QuickSave, Assert.Single(actions));
+                Assert.True(result.IsCompletedSuccessfully);
+                Assert.Equal(Area(overlay), result.GetAwaiter().GetResult()?.Bounds);
+            }
+            finally { menu.IsOpen = false; }
+        });
 }
