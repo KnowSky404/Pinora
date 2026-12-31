@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -19,7 +20,7 @@ public sealed class OverlayCommandReleaseTests
         new(window.Display.X + 25, window.Display.Y + 12, 230, 85);
 
     private static Task Check(Action<SelectionSession, OverlayWindow[], List<CaptureAction>, Task<Selection?>> verify,
-        bool twoWindows = false, bool replay = false) => StaThread.Run(() =>
+        bool twoWindows = false, bool replay = false, Action<string>? copyColor = null) => StaThread.Run(() =>
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var frames = Enumerable.Range(0, twoWindows ? 2 : 1).Select(index =>
@@ -31,7 +32,10 @@ public sealed class OverlayCommandReleaseTests
         using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray(),
             cursorPosition: () => new(work.X + 25, work.Y + 12),
             preferences: new() { SmartWindowSelection = false },
-            imagesToReplay: replay ? [new(new Whiteboard(48, 60, false).Create(), DateTime.Now)] : null);
+            imagesToReplay: replay ? [new(new Whiteboard(48, 60, false).Create(), DateTime.Now)] : null)
+        {
+            CopyColor = copyColor ?? (_ => throw new InvalidOperationException("Unexpected color copy"))
+        };
         var result = session.Interact(Stopwatch.GetTimestamp());
         var windows = PresentationSource.CurrentSources.Cast<PresentationSource>()
             .Where(source => source.Dispatcher == Dispatcher.CurrentDispatcher)
@@ -108,6 +112,76 @@ public sealed class OverlayCommandReleaseTests
 
     private static void Up(UIElement target, Key key, ModifierKeys modifiers = ModifierKeys.None,
         params Key[] held) => Send(target, key, modifiers, Keyboard.PreviewKeyUpEvent, held);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public Task OverlayColorCopyNeedsANewPressAfterControlIsReleased(bool modified, bool busy)
+    {
+        var attempts = new List<string>();
+        return Check((session, windows, actions, result) =>
+        {
+            var copy = Copy(windows[0]);
+            Down(copy, Key.M);
+            Up(copy, Key.M);
+            Assert.NotNull(session.ProbePoint);
+            if (modified)
+            {
+                Down(copy, Key.LeftCtrl, ModifierKeys.Control);
+                Down(copy, Key.F2, ModifierKeys.Control, Key.LeftCtrl);
+            }
+            else
+            {
+                Assert.True(Down(copy, Key.F2).Handled);
+                Down(copy, Key.LeftCtrl, ModifierKeys.Control, Key.F2);
+            }
+            int initial = modified ? 0 : 1;
+            Assert.Equal(initial, attempts.Count);
+            busy = false;
+            Up(copy, Key.LeftCtrl, ModifierKeys.None, Key.F2);
+            // WPF has reset its repeat flag despite the uninterrupted F2 press.
+            var continued = Down(copy, Key.F2);
+            Assert.False(continued.IsRepeat);
+            Assert.True(continued.Handled);
+            Assert.Equal(initial, attempts.Count);
+            Up(copy, Key.F2);
+            Assert.True(Down(copy, Key.F2).Handled);
+            Up(copy, Key.F2);
+            Assert.Equal(initial + 1, attempts.Count);
+            Assert.All(attempts, value => Assert.Equal("#000000", value));
+            Assert.Empty(actions);
+            Assert.False(result.IsCompleted);
+        }, copyColor: value =>
+        {
+            attempts.Add(value);
+            if (busy) throw new ExternalException();
+        });
+    }
+
+    [Theory]
+    [InlineData(Key.M)]
+    [InlineData(Key.Back)]
+    public Task ReleasingControlDoesNotChangeTheLoupeOrResetTheRegion(Key key) =>
+        Check((_, windows, actions, result) =>
+        {
+            var overlay = windows[0];
+            var copy = Copy(overlay);
+            var commands = new List<Key>();
+            overlay.ToolRequested += commands.Add;
+            Down(copy, Key.LeftCtrl, ModifierKeys.Control);
+            Down(copy, key, ModifierKeys.Control, Key.LeftCtrl);
+            Up(copy, Key.LeftCtrl, ModifierKeys.None, key);
+            var continued = Down(copy, key);
+            Assert.False(continued.IsRepeat);
+            Assert.DoesNotContain(key, commands);
+            Assert.Same(copy, Copy(overlay));
+            Up(copy, key);
+            Assert.True(Down(copy, key).Handled);
+            Assert.Single(commands, command => command == key);
+            Assert.Empty(actions);
+            Assert.False(result.IsCompleted);
+        });
 
     [Theory]
     [InlineData(Key.Q, Key.LeftCtrl, nameof(CaptureAction.QuickSave))]
