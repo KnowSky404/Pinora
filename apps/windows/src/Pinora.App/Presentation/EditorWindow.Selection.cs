@@ -313,14 +313,14 @@ public partial class EditorWindow
         else Layer.Undo();
     }
 
-    private bool HandleSelectionKey(KeyEventArgs e)
+    private bool HandleSelectionKey(KeyEventArgs e, bool repeat)
     {
         if (surface.IsMouseCaptured || !Workspace.IsEnabled) return false;
         var modifiers = Keyboard.Modifiers;
         if (surface.Selected != null && e.Key == Key.Enter && modifiers == ModifierKeys.None &&
             Keyboard.FocusedElement is not (TextBox or ComboBox or System.Windows.Controls.Primitives.ButtonBase))
         {
-            if (!e.IsRepeat) ApplySelected();
+            if (!repeat) ApplySelected();
             return true;
         }
         if (Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement == FontFace ||
@@ -341,7 +341,7 @@ public partial class EditorWindow
         if (Keyboard.FocusedElement != surface) return false;
         if (e.Key is Key.Delete or Key.Back && modifiers == ModifierKeys.None)
         {
-            DeleteSelection();
+            if (!repeat) DeleteSelection();
             return true;
         }
         if (modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return false;

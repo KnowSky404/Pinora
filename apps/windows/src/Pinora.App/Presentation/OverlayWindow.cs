@@ -305,7 +305,7 @@ internal sealed partial class OverlayWindow : Window
         if (CaptureMenuOpen) return;
         if (inlineEditor != null)
         {
-            inlineEditor.InlineKey(e);
+            inlineEditor.InlineKey(e, commandKeys);
             return;
         }
         if (EditingSize && e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;

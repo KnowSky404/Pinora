@@ -79,17 +79,11 @@ internal sealed class HistoryReplay : Window
             Select(origin, Point(e));
             view.ReleaseMouseCapture();
         };
-        // WPF clears IsRepeat on any key-up, even when only Ctrl was released.
-        // A rejected chord must not turn into a bare command while its key is held.
-        var heldCommands = new HashSet<Key>();
-        Activated += (_, _) => heldCommands.RemoveWhere(Keyboard.IsKeyUp);
-        PreviewKeyUp += (_, e) => heldCommands.Remove(ShortcutKeys.EventKey(e));
+        var commandKeys = new CommandKeyState();
+        commandKeys.Attach(this);
         PreviewKeyDown += (_, e) =>
         {
-            bool repeat = e.IsRepeat;
-            var key = ShortcutKeys.EventKey(e);
-            if (key is Key.Enter or Key.Space or Key.C or Key.E or Key.S or Key.Q or Key.P or Key.T or Key.O or Key.B)
-                repeat |= !heldCommands.Add(key);
+            bool repeat = commandKeys.IsRepeat(e);
             if (e.Key is Key.Tab or Key.System or Key.ImeProcessed or Key.DeadCharProcessed) return;
             var modifiers = Keyboard.Modifiers;
             if (e.Key is Key.Enter or Key.Space)
