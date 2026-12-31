@@ -108,6 +108,7 @@ public sealed class AnnotationDeletionTests
             Assert.True(editor.EditAngle.Focus());
             Assert.False(editor.EditAngle.IsDropDownOpen);
             Press(key);
+            Assert.Same(editor.EditAngle, Keyboard.FocusedElement);
             Assert.Same(rect, layer.Hit(point));
             editor.FocusDrawing();
             Press(key);
