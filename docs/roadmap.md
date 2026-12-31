@@ -2,6 +2,8 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.10 同步 [RC.2 色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，额外验证整图缩略、继续编辑和完整输出。
+
 - Alpha.10 同步 [RC10 的最大化贴图恢复](../specs/features/windows-maximized-pins.md)，检查工具栏主动聚焦和被动显示。
 
 - Alpha.9 [键盘放置文字和编号 A1–A4](../specs/features/windows-keyboard-labels.md)补齐 B21 的无鼠标输入，按当前屏的可见图像定位。
@@ -71,7 +73,7 @@
 
 ## Windows 0.9.1 · 维护候选
 
-RC.1 仅修复[标注属性中意外删除和输出 A1–A4](../specs/features/windows-annotation-delete.md)。仍需在 Windows 11 复验交互、安装、升级与回退。0.9.0 仍是公开正式版。
+RC.2 补充[色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，保留 RC.1 的[标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)。新包的 Windows 11 交互、安装、升级与回退待验。0.9.0 仍是公开正式版。
 
 ## Windows 0.9.0 · 正式版
 

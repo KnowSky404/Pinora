@@ -1,5 +1,11 @@
 # Windows 分线变更记录
 
+## main · 0.9.1-rc.2 · 维护候选，未发布
+
+- [色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md) 修复同色应用清空标注、无须恢复方向却失去编辑能力的问题。换色可能清空已有内容时，须先明确确认。
+- 继承 [#320](https://github.com/KnowSky404/Pinora/pull/320) 的标注焦点保护。RC.1 为 [`5d8523c`](https://github.com/KnowSky404/Pinora/commit/5d8523cad493cf66fc5c91f458624ead3b86254b)，[CI 52938727097 / 1](https://github.com/KnowSky404/Pinora/actions/runs/52938727097) 清单 SHA-256 为 `815bc55a45f65026cda4d5b9c88552d238c0c87f08867c69dcd17e779abf093a`。
+- 相对 0.9.0 仅有兼容修复。保留安装身份、设置格式和运行时。使用新候选号并重新验收。旧版请先另存已标注的色卡，再编辑颜色。无需旋转或镜像时避免使用恢复方向。
+
 ## main · 0.9.1-rc.1 · 维护候选，未发布
 
 - [标注属性与画布删除 A1–A4](../specs/features/windows-annotation-delete.md) 修复编辑属性时退格或 Delete 误删遮挡、随后 Enter 意外复制的风险。需要删除对象时，将焦点移回画布或使用垃圾桶按钮。
@@ -90,6 +96,8 @@
 - 双线治理调整 CI、文档和发布预检。保留应用源码与安装器。治理后按新 SHA 重新取包，旧 Beta 真机结论仅作历史参考。
 
 ## develop · 0.10.0-alpha.10 · 设置与输出，未发布
+
+- 同步 [#323](https://github.com/KnowSky404/Pinora/pull/323) 的色卡与贴图方向修复。应用原色和恢复相同方向时，整图缩略与局部缩略都能保留。旧版请先另存完整贴图。
 
 - 画折线时按 V 或切换工具会完成整条线，支持一步撤销。若只点了一个顶点，补点或按 Esc 取消。编辑器长按 Ctrl+C、Ctrl+S 只输出一次。回退后请先按 Enter 完成折线。
 
