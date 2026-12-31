@@ -153,6 +153,107 @@ public sealed class ToolbarShortcutTests
         }
     });
 
+    [Theory]
+    [InlineData("zh-CN", false)]
+    [InlineData("en-US", false)]
+    [InlineData("zh-CN", true)]
+    [InlineData("en-US", true)]
+    public Task GlobalBindingsAreOmittedFromButtonsGroupsAndPinReplacement(string locale, bool pin) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+        var preferences = pin
+            ? new CapturePreferences(null, CustomShortcut: "Shift+Control+KeyS", PinBinding: "Ctrl+KeyT")
+            : new CapturePreferences(null, CustomShortcut: "Control+KeyC", PinBinding: "Ctrl+KeyS");
+        int outputs = 0;
+        var editor = new EditorWindow(new Whiteboard(200, 140, false).Create(),
+            (_, _, _) => { outputs++; return Task.FromResult(false); }, preferences);
+        var host = pin ? new Window { Content = editor.InlineTools(pin: true) } : editor;
+        try
+        {
+            host.Width = 900;
+            host.Show();
+            editor.FitToolbar(900);
+            host.UpdateLayout();
+            string copy = pin ? "Ctrl+C" : "";
+            string save = pin ? "Ctrl+S" : "";
+            string quick = pin ? "" : "Ctrl+Shift+S";
+            string apply = pin ? "" : "Ctrl+T";
+            string applyLabel = pin ? (Ui.Chinese ? "应用到当前贴图 (Enter)" : "Apply to pin (Enter)") : $"{Ui.Pin} (Ctrl+T)";
+            Assert.Equal(copy, editor.DisplayShortcut("copy"));
+            Assert.Equal(save, editor.DisplayShortcut("save"));
+            CheckLabel(editor.CopyCommand, copy, pin ? $"{Ui.Copy} (Ctrl+C)" : Ui.Copy);
+            CheckLabel(editor.SaveCommand, save, pin ? $"{Ui.SaveDialog} (Ctrl+S)" : Ui.SaveDialog);
+            CheckLabel(editor.QuickSaveCommand, quick, pin ? Ui.QuickSaveToConfiguredFolder :
+                $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
+            CheckLabel(editor.PinCommand, apply, applyLabel);
+            Assert.True(editor.CopyCommand.IsEnabled && editor.SaveCommand.IsEnabled &&
+                editor.QuickSaveCommand.IsEnabled && editor.PinCommand.IsEnabled);
+            var menu = editor.AnnotationMenu;
+            Open(editor.Commands, "AnnotationGroup-file", menu);
+            CheckMenuHint(menu, editor.SaveCommand, "save", save, false);
+            CheckMenuHint(menu, editor.QuickSaveCommand, "quick-save", quick, false);
+            menu.IsOpen = false;
+            Pump();
+            editor.FitToolbar(210);
+            host.UpdateLayout();
+            if (pin) CheckLabel(ButtonById(editor.Commands, "AnnotationApplyToPin"), apply, applyLabel);
+            Open(editor.Commands, "AnnotationGroup-rescue", menu);
+            CheckMenuHint(menu, editor.SaveCommand, "save", save, true);
+            CheckMenuHint(menu, editor.QuickSaveCommand, "quick-save", quick, true);
+            CheckMenuHint(menu, editor.PinCommand, "pin", apply, true);
+            Assert.Equal(0, outputs);
+        }
+        finally
+        {
+            editor.Close();
+            if (host != editor) host.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData("Ctrl+KeyZ", "Ctrl+KeyY", "", "Ctrl+Shift+Z")]
+    [InlineData("Ctrl+Shift+KeyZ", "Ctrl+Alt+KeyY", "Ctrl+Z", "Ctrl+Y")]
+    [InlineData("Ctrl+KeyY", "Ctrl+Shift+KeyZ", "Ctrl+Z", "")]
+    [InlineData(null, null, "Ctrl+Z", "Ctrl+Y / Ctrl+Shift+Z")]
+    public Task RedoUsesTheFirstAvailableBinding(string? capture, string? pin, string undo, string redo) =>
+        StaThread.Run(() =>
+        {
+            var preferences = new CapturePreferences(null, CustomShortcut: capture, PinBinding: pin);
+            var editor = new EditorWindow(new Whiteboard(200, 140, false).Create(),
+                (_, _, _) => Task.FromResult(false), preferences);
+            try
+            {
+                editor.Show();
+                editor.FitToolbar(210);
+                editor.UpdateLayout();
+                string primary = redo.Split(' ')[0];
+                CheckLabel(editor.Undo, undo, undo == "" ? Ui.Undo : $"{Ui.Undo} ({undo})");
+                CheckLabel(editor.Redo, primary, redo == "" ? Ui.Redo : $"{Ui.Redo} ({redo})");
+                Assert.False(editor.Undo.IsEnabled || editor.Redo.IsEnabled);
+                Open(editor.Commands, "AnnotationGroup-rescue", editor.AnnotationMenu);
+                CheckMenuHint(editor.AnnotationMenu, editor.Undo, "undo", undo, true);
+                CheckMenuHint(editor.AnnotationMenu, editor.Redo, "redo", primary, true);
+            }
+            finally { editor.Close(); }
+        });
+
+    private static void CheckLabel(Button button, string key, string label)
+    {
+        CheckKey(button, key);
+        Assert.Equal(label, AutomationProperties.GetName(button));
+        Assert.Equal(label, AutomationProperties.GetHelpText(button));
+        Assert.Equal(label, button.ToolTip);
+    }
+
+    private static void CheckMenuHint(ContextMenu menu, Button button, string id, string key, bool compact)
+    {
+        var item = CheckItem(menu, "AnnotationAction-" + id, key);
+        string prefix = compact ? ToolbarLabels.Group(ToolbarRegistry.Get(id).Group) + " · " : "";
+        Assert.Equal(button.IsEnabled, item.IsEnabled);
+        Assert.Equal(prefix + AutomationProperties.GetHelpText(button), AutomationProperties.GetHelpText(item));
+        Assert.Equal(AutomationProperties.GetHelpText(item), item.ToolTip);
+    }
+
     private static void CheckKey(UIElement control, string key)
     {
         Assert.Equal(key, AutomationProperties.GetAcceleratorKey(control));

@@ -89,24 +89,26 @@ public partial class EditorWindow : Window
         CapturePreferences? preferences = null, AnnotationLayer? existing = null)
     {
         toolbarLayout = preferences?.EffectiveToolbar ?? ToolbarLayout.Default;
+        captureShortcut = preferences?.Shortcut?.ToString();
+        pinShortcut = preferences?.PinShortcut?.ToString();
         autoExpandTools = preferences?.AutoExpandTools != false;
         defaults = preferences?.DefaultStyle ?? new();
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
         InitializeComponent();
         DialogLayout.Track(this, HeaderScroll);
-        CommandIcon.ApplyAction(Undo, "\uE7A7", $"{Ui.Undo} (Ctrl+Z)");
-        CommandIcon.ApplyAction(Redo, "\uE7A6", $"{Ui.Redo} (Ctrl+Y / Ctrl+Shift+Z)");
+        ApplyShortcut(Undo, "\uE7A7", Ui.Undo, "Ctrl+Z");
+        ApplyShortcut(Redo, "\uE7A6", Ui.Redo, "Ctrl+Y", "Ctrl+Shift+Z");
         CommandIcon.ApplyAction(OptionsButton, "\uE713", Ui.Chinese ? "画笔样式与缩放" : "Tool options and zoom");
         CommandIcon.ApplyAction(ExportButton, "\uE790", Ui.OutputStyleAppliedOnExport);
         CommandIcon.ApplyAction(CancelCommand, "\uE711", $"{Ui.Cancel} (Esc)");
         CommandIcon.ApplyAction(ReadCommand, "\uE8D2", Ui.Chinese ? "文字识别 (OCR)" : "Read text (OCR)");
         CommandIcon.ApplyAction(UploadCommand, "\uE898", Ui.ReviewBeforeUploadingToMicroBin);
         CommandIcon.ApplyAction(ScanCommand, "\uE8FE", Ui.Scan);
-        CommandIcon.ApplyAction(PinCommand, "\uE718", $"{Ui.Pin} (Ctrl+T)");
-        CommandIcon.ApplyAction(QuickSaveCommand, "\uE896", $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
-        CommandIcon.ApplyAction(SaveCommand, "\uE74E", $"{Ui.SaveDialog} (Ctrl+S)");
-        CommandIcon.ApplyAction(CopyCommand, "\uE8C8", $"{Ui.Copy} (Ctrl+C)");
+        ApplyShortcut(PinCommand, "\uE718", Ui.Pin, "Ctrl+T");
+        ApplyShortcut(QuickSaveCommand, "\uE896", Ui.QuickSaveToConfiguredFolder, "Ctrl+Shift+S");
+        ApplyShortcut(SaveCommand, "\uE74E", Ui.SaveDialog, "Ctrl+S");
+        ApplyShortcut(CopyCommand, "\uE8C8", Ui.Copy, "Ctrl+C");
         CommandIcon.MakePrimary(CopyCommand);
         Layer = existing ?? new AnnotationLayer(bitmap);
         surface = CreateSurface(bitmap.PixelWidth, bitmap.PixelHeight);
