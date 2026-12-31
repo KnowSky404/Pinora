@@ -19,6 +19,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [截图与标注快捷键 K1–K4](../specs/features/windows-capture-guide.md) 从设置页说明框选与标注两阶段的常用按键和生效偏好。
+
 - Alpha.10 [最近图片排序与选择 G1–G4](../specs/features/windows-recent-selection.md) 支持在单选、多选或空选时调整排列顺序，保留预览位置和未保存的名称。
 
 - Alpha.10 同步 [RC14 的日期兼容 D1–D3](../specs/features/windows-recent-calendar.md)，核对不同系统日历下的近期图片搜索。

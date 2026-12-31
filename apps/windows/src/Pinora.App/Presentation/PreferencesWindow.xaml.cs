@@ -52,6 +52,7 @@ public partial class PreferencesWindow : Window
         InitializeServices();
         InitializeNetwork();
         CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
+        SetCaptureGuide(current);
         CaptureNow.Visibility = CaptureScope.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
         // The capture controller uses saved preferences, even when this draft changes the delay.
         string timing = current.DelaySeconds == 0

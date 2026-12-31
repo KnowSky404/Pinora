@@ -14,6 +14,47 @@ namespace Pinora.Windows.Tests;
 public sealed class ToolbarVisualTests
 {
     [Theory]
+    [InlineData("zh-CN", 780, false)]
+    [InlineData("en-US", 540, true)]
+    public Task CaptureGuideFitsThePageAndUsesTheCurrentTheme(string language, int width, bool dark) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var window = new PreferencesWindow(new() { EditOnDone = dark, DoubleClickCopy = !dark }, _ => Assert.Fail(),
+            startCapture: () => Assert.Fail())
+        {
+            Width = width, Height = 610, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14
+        };
+        try
+        {
+            ApplyTheme(window, dark);
+            window.SetResourceReference(Control.ForegroundProperty, "Ink");
+            window.Show();
+            window.CaptureGuide.IsExpanded = true;
+            window.UpdateLayout();
+            Assert.True(window.CaptureGuide.IsVisible && window.CanvasKeys.IsVisible);
+            Assert.InRange(window.CaptureGuide.ActualWidth, 190, window.PageScroll.ViewportWidth);
+            Assert.True(window.PageScroll.ScrollableHeight > 0);
+            // The expander carries its offset down the scroll page. Its template root starts at (0, 0).
+            var frame = Assert.IsType<Border>(VisualTreeHelper.GetChild(window.CaptureGuide, 0));
+            Assert.Equal(window.CaptureGuide.RenderSize, frame.RenderSize);
+            var sample = Render(frame, 1.25);
+            SaveBitmap(sample, $"capture-guide-{width}", dark);
+            var background = ((SolidColorBrush)window.Resources["Surface"]).Color;
+            var hover = ((SolidColorBrush)window.Resources["Hover"]).Color;
+            Assert.Contains(Pixel(10), new[] { background, hover });
+            Assert.Equal(background, Pixel(sample.PixelHeight - 10));
+            Color Pixel(int y)
+            {
+                byte[] pixel = new byte[4];
+                sample.CopyPixels(new Int32Rect(10, y, 1, 1), pixel, 4, 0);
+                return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task SettingsSidebarRendersSelectedToolbarPage(bool dark) => StaThread.Run(() =>
@@ -48,13 +89,24 @@ public sealed class ToolbarVisualTests
             host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
     }
 
-    private static void SaveSample(FrameworkElement mat, string name, bool dark, double scale)
+    private static RenderTargetBitmap Render(FrameworkElement mat, double scale)
     {
-        var directory = Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES");
-        if (string.IsNullOrEmpty(directory)) return;
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(mat.ActualWidth * scale),
             (int)Math.Ceiling(mat.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(mat);
+        return bitmap;
+    }
+
+    private static void SaveSample(FrameworkElement mat, string name, bool dark, double scale)
+    {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES")))
+            SaveBitmap(Render(mat, scale), name, dark);
+    }
+
+    private static void SaveBitmap(BitmapSource bitmap, string name, bool dark)
+    {
+        var directory = Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES");
+        if (string.IsNullOrEmpty(directory)) return;
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bitmap));
         Directory.CreateDirectory(directory);
