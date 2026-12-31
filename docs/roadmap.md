@@ -29,6 +29,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [导出输入框的 Esc 键 E1–E4](../specs/features/windows-export-escape.md) 在导出输入框按 Esc 时保留已有遮盖、折线和输入，回到画布后可继续编辑。
+
 - Alpha.10 同步 [RC.3 重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md)，保留正在编辑的草稿和效果确认，复查多屏轮选与长按输出。
 
 - Alpha.10 [折线换工具与输出按键 P1–P4、B1](../specs/features/windows-annotation-keys.md) 在切换工具时保留有效折线，避免长按连续复制或保存。

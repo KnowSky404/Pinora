@@ -15,7 +15,7 @@ public partial class EditorWindow
     private sealed record CanvasInput(TextBox Field, Mark Anchor);
 
     private CanvasInput? canvasInput;
-    private TextBox? composingField;
+    private UIElement? composingScope;
     private bool HasCanvasMark => canvasInput is { } draft &&
         (draft.Anchor.Tool == MarkTool.Number || !string.IsNullOrWhiteSpace(draft.Field.Text));
 
@@ -153,23 +153,24 @@ public partial class EditorWindow
         RefreshHistory();
     }
 
-    private void TrackComposition(TextBox field)
+    private void TrackComposition(UIElement scope)
     {
         void Start(object sender, TextCompositionEventArgs args)
         {
-            composingField = field;
+            if (scope == ExportOptions && Keyboard.FocusedElement is not TextBox) return;
+            composingScope = scope;
             UpdateCompletionHint();
         }
         void End()
         {
-            if (composingField != field) return;
-            composingField = null;
+            if (composingScope != scope) return;
+            composingScope = null;
             UpdateCompletionHint();
         }
-        field.AddHandler(TextCompositionManager.PreviewTextInputStartEvent, new TextCompositionEventHandler(Start), true);
-        field.AddHandler(TextCompositionManager.PreviewTextInputUpdateEvent, new TextCompositionEventHandler(Start), true);
-        field.AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler((_, _) => End()), true);
-        field.LostKeyboardFocus += (_, _) => End();
+        scope.AddHandler(TextCompositionManager.PreviewTextInputStartEvent, new TextCompositionEventHandler(Start), true);
+        scope.AddHandler(TextCompositionManager.PreviewTextInputUpdateEvent, new TextCompositionEventHandler(Start), true);
+        scope.AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler((_, _) => End()), true);
+        scope.LostKeyboardFocus += (_, _) => End();
     }
 
     private static string InputHint(MarkTool tool) => tool == MarkTool.Number
@@ -180,7 +181,7 @@ public partial class EditorWindow
     {
         bool canvas = Keyboard.FocusedElement is AnnotationSurface view && drawing.Views.Contains(view);
         string hint = "";
-        if (composingField != null)
+        if (composingScope != null)
             hint = Ui.Chinese ? "正在输入，Enter 和 Esc 由输入法处理" : "The input method controls Enter and Esc";
         else if (canvasInput is { } draft)
             hint = InputHint(draft.Anchor.Tool);
@@ -210,11 +211,19 @@ public partial class EditorWindow
     // Never pass an IME or popup key on to the inline Enter-to-finish fallback.
     private bool HandleLocalInput(KeyEventArgs e)
     {
-        if (composingField != null || e.Key is Key.ImeProcessed or Key.DeadCharProcessed ||
+        if (composingScope != null || e.Key is Key.ImeProcessed or Key.DeadCharProcessed ||
             Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } or ComboBoxItem ||
             e.OriginalSource is ComboBox { IsDropDownOpen: true } or ComboBoxItem ||
             HexColorField.HandlePickerInput(e)) return true;
         if (e.Key == Key.Enter && (Keyboard.FocusedElement is Slider || e.OriginalSource is Slider)) return true;
+        if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None &&
+            ExportOptions.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox)
+        {
+            // Even if focus cannot move, this press must not cancel a draft or close the editor.
+            e.Handled = true;
+            if (!e.IsRepeat) FocusDrawing();
+            return true;
+        }
         bool creating = canvasInput != null;
         if (!creating && Keyboard.FocusedElement != EditText && e.OriginalSource != EditText)
             return e.Key is Key.Back or Key.Enter && (Keyboard.FocusedElement is TextBox || e.OriginalSource is TextBox);

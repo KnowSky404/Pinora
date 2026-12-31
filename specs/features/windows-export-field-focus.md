@@ -12,4 +12,6 @@
 - D2 上述字段和输出颜色文本框的 Enter 不提交折线。截图原位编辑也要保留草稿，不触发输出。保持画布文字、选中标注、输入法、颜色弹窗、滑块和 Esc 原有语义。
 - D3 回到画布后，明确按退格仍撤回一个点，回车可完成折线，再次明确输出只执行一次。贴图仍不提供输出样式。使用合成图像和本地回调，不写剪贴板或文件。
 
+后续 Preview 仅对导出面板七个输入框的首次 Esc 作出调整，详见[导出输入框的 Esc 键 E1–E4](windows-export-escape.md)。D1–D3 的折线和回车行为不变。
+
 High Priestess 只读排查。Magician 在 pinora-transport 的 task/export-field-keys 独占 EditorWindow.CanvasInput.cs 和 EditorWindow.xaml.cs。Chariot 在 pinora-settings 的 task/export-field-tests 仅写 AnnotationSelectionTests.cs，覆盖独立编辑器 D1、D2 和回画布的确认。Emperor 在 pinora-poly-input 的 fix/annotation-export-input 负责原位回归、输出与 D3、旧版对照、文档和集成。各自以本地提交交接，不能并行时由 Emperor 顺序接续。Justice 独立复核本地和 GitHub 实际改动。
