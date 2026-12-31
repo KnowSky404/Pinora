@@ -167,17 +167,13 @@ public partial class EditorWindow : Window
 
     private void SelectTool(MarkTool tool)
     {
-        if (!CommitCanvasInput())
+        // Restoring the previous radio after a rejected switch raises Checked again.
+        if (initializedTool && tool == Tool) return;
+        if (!CommitCanvasInput() || (Tool == MarkTool.Select && !CommitSelection()) || !FinishPath())
         {
             ToolButton(Tool).IsChecked = true;
             return;
         }
-        if (Tool == MarkTool.Select && !CommitSelection())
-        {
-            SelectButton.IsChecked = true;
-            return;
-        }
-        if (Tool == MarkTool.Polyline) ResetPreview();
         bool expanded = autoExpandTools || initializedTool && HeaderScroll.Visibility == Visibility.Visible &&
             ExportOptions.Visibility != Visibility.Visible;
         RememberTool();
@@ -347,26 +343,33 @@ public partial class EditorWindow : Window
 
     private bool FinishPath()
     {
-        if (Tool != MarkTool.Polyline || points.Count == 0) return true;
-        if (UseCustomColor.IsChecked == true && !CustomColor.IsValid)
-        {
-            CustomColor.FocusInput();
-            return false;
-        }
-        if (points.Count < 2)
-        {
-            Status.Text = Ui.Chinese ? "折线需要至少两个顶点。按 Esc 取消。" : "Add a second point or press Esc to cancel.";
-            return false;
-        }
+        if (!HasPolylineDraft) return true;
         try
         {
+            // Remove any hover segment even if the draft cannot be committed yet.
             Preview();
+            if (UseCustomColor.IsChecked == true && !CustomColor.IsValid)
+            {
+                ShowDetails(true);
+                Status.Text = Ui.InvalidHexColor;
+                CustomColor.FocusInput();
+                return false;
+            }
+            if (points.Count < 2)
+            {
+                Status.Text = Ui.Chinese ? "折线需要至少两个顶点。按 Esc 取消。" : "Add a second point or press Esc to cancel.";
+                return false;
+            }
             Layer.Add(Tool, surface.Preview!);
             ResetPreview();
             RefreshHistory();
             return true;
         }
-        catch (InvalidOperationException error) { Status.Text = error.Message; return false; }
+        catch (InvalidOperationException error)
+        {
+            Status.Text = error.Message + (Ui.Chinese ? " 按 Esc 放弃当前折线。" : " Press Esc to discard the current polyline.");
+            return false;
+        }
     }
 
     // ElementName bindings into the original Window break when the panel is hosted by an overlay.
