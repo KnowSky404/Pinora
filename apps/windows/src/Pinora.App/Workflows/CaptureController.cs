@@ -433,7 +433,17 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             return;
         }
         if (!completed && selection.Action == CaptureAction.Save && !stopping && !token.IsCancellationRequested)
-            await ShowEditor(CreateEditor(selection, bitmap));
+        {
+            var editor = CreateEditor(selection, bitmap);
+            bool zh = Ui.Chinese;
+            string? capture = Preferences.Shortcut?.ToString(), pin = Preferences.PinShortcut?.ToString();
+            string KeyHint(string key) => key == capture || key == pin ? "" : zh ? $"（{key}）" : $" ({key})";
+            string copy = KeyHint("Ctrl+C"), save = KeyHint("Ctrl+S");
+            editor.Status.Text = zh
+                ? $"已取消另存。截图仍在编辑器中，可以复制{copy}或重新另存{save}。"
+                : $"Save canceled. Your capture is still open. You can copy it{copy} or save it again{save}.";
+            await ShowEditor(editor);
+        }
     }
 
     private async Task ShowEditor(EditorWindow editor)

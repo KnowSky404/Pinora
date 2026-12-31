@@ -18,7 +18,7 @@
 | 选区与比例预设 | src/SelectionGeometryDialog、selectionGeometryPresets、selectionAspect | 旧配置跟随偏好 | 重复与精确裁图 | P1 可编辑与命名区域 | 比例、单位、边界限制回归 | 支持五种内框比例、像素、相对当前屏幕的 DIP 和按布局隔离的八项会话命名预设。名称框和展开列表独立处理按键，保留数值草稿 |
 | 冻结画面刷新与重放 | src/SelectionHistoryReplay、desktop/selection、recent | 显示变化使历史失效 | 复用排版 | P1 有界会话历史 | 多个地域循环，失效有反馈 | 支持在选区内连续回放最近图片、局部提取和返回原选区，另支持重新冻结、最近 12 个区域及主动保留和重放一份整屏画面，显示布局变化清空，回放中离开标注或清除快照后仍能确认当前画面来源 |
 | 放大镜与取色 | src/SelectionMagnifier、selectionMeasurement、desktop/selection | 缩放和光标边界 | 像素级精度 | P1 读取冻结像素 | RGB/HSL/HSV/HSI、HEX、格线与拷贝回归 | 重叠处按裁剪顺序取单一像素，支持 5/9/15 格、六种颜色格式、复制、三种中心标志及 4–18 倍调节，可保存开关模式、倍率、范围、标记、格线、坐标和提示 |
-| 系统剪贴板与 PNG | desktop/output、core/output、src/output | 锁占用与 DIB 格式、磁盘中断 | 快速交付 | P0 Windows Clipboard + PNG、原子保存 | 同源像素和尺寸，失败可重试，仅明确同意时允许替换所选文件 | 剪贴板占用有限重试，直接复制、贴图、另存和快存失败时可在编辑器恢复 |
+| 系统剪贴板与 PNG | desktop/output、core/output、src/output | 锁占用与 DIB 格式、磁盘中断 | 快速交付 | P0 Windows Clipboard + PNG、原子保存 | 同源像素和尺寸，失败可重试，仅明确同意时允许替换所选文件 | 剪贴板占用有限重试，直接复制、贴图、另存和快存失败时可在编辑器恢复，取消直接另存后显示保留状态与重试方法 |
 | 快存与输出命名 | core/output/{name,quick_save}、desktop/output | 模板与路径需约束 | 批量输出 | P4 本地输出规则 | 非法模板无写入，默认命名稳定 | 支持系统下载目录、自定义已有本地绝对目录、三种环境变量语法、日期序号和重名保护 |
 | 置顶与关闭 | desktop/image_window、src/ImageWindow、platform/pin_stacking | 焦点、隐藏栈序、回收 | 对照工作 | P0 置顶拖动与关闭，P2 管理 | 多图、关闭、捕获时排除 | P0 基础实现 |
 | 剪贴板贴图和文件导入 | desktop/image_import、core/image_import。GIF/ICO/TGA/TIFF、图片/路径/文字 | 峰值内存、GIF 格式、首帧或首版 | 汇集素材 | P2 WIC/受限专用解码 | 类型边界、垃圾输入、路径/文字行为 | 支持 PNG/JPEG/BMP/GIF/ICO/TGA/TIFF、本机单文件拖入、剪贴板 PNG/GIF/DIB、文件与文字，特殊编码及跨应用交互待验 |
