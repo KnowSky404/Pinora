@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.App.Presentation;
+using Pinora.App.Workflows;
 using Pinora.Core;
 using Pinora.Platform.Windows;
 using Xunit;
@@ -93,6 +94,58 @@ public sealed class ToolbarVisualTests
             SaveSample(content, $"replay-warning-{width}", false, 1.25);
         }
         finally { overlay.Close(); }
+    });
+
+    [Theory]
+    [InlineData("zh-CN", 540, false)]
+    [InlineData("en-US", 540, true)]
+    [InlineData("zh-CN", 960, true)]
+    [InlineData("en-US", 960, false)]
+    public Task GalleryEmptyMessagesStayInsideThePreview(string language, int width, bool dark) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var history = new RecentImages();
+        var gallery = new RecentWindow(history)
+        {
+            Width = width, Height = width == 540 ? 480 : 650, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14
+        };
+        try
+        {
+            ApplyTheme(gallery, dark);
+            gallery.SetResourceReference(Control.ForegroundProperty, "Ink");
+            gallery.Panel.SetResourceReference(Panel.BackgroundProperty, "CanvasBrush");
+            gallery.Show();
+            void Check(string state, bool hint = false, bool reset = false)
+            {
+                gallery.UpdateLayout();
+                Assert.False(gallery.Organize.IsVisible || gallery.UseSelection.IsVisible);
+                Assert.Null(gallery.Preview.Source);
+                Assert.Equal(hint, gallery.EmptyHint.IsVisible);
+                Assert.Equal(reset, gallery.ResetEmpty.IsVisible);
+                foreach (var child in gallery.EmptyState.Children.OfType<FrameworkElement>().Where(e => e.IsVisible))
+                {
+                    var start = child.TranslatePoint(default, gallery.Viewport);
+                    Assert.True(child.ActualWidth > 0 && child.ActualHeight > 0);
+                    Assert.InRange(start.X, -1, gallery.Viewport.ActualWidth - child.ActualWidth + 1);
+                    Assert.InRange(start.Y, -1, gallery.Viewport.ActualHeight - child.ActualHeight + 1);
+                }
+                SaveSample(gallery.Panel, $"recent-{state}-{width}", dark, width == 540 ? 1.25 : 1);
+            }
+
+            Check("off", hint: true);
+            gallery.Keep.IsChecked = true;
+            gallery.Keep.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("ready", hint: true);
+            history.Restore([new(new Whiteboard(480, 280, false).Create(), new(2026, 12, 30, 9, 30, 0))]);
+            gallery.Query.Text = "100x100";
+            Check("none", reset: true);
+            gallery.ResetEmpty.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(gallery.List.SelectedIndex >= 0);
+            gallery.List.UnselectAll();
+            Check("unselected");
+        }
+        finally { gallery.Close(); }
     });
 
     [Theory]
