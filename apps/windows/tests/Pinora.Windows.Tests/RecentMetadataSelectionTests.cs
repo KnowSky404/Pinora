@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -31,6 +32,16 @@ public sealed class RecentMetadataSelectionTests
     }
 
     private static void Click(ButtonBase button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+    private static void Press(Key key)
+    {
+        foreach (var phase in new[] { Keyboard.PreviewKeyDownEvent, Keyboard.PreviewKeyUpEvent })
+        {
+            var target = Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
+            InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(target)!, 0, key) { RoutedEvent = phase, Source = target });
+        }
+    }
 
     [Fact]
     public Task StarKeepsAnUnsubmittedNameAndZoomPositionUntilRename() => StaThread.Run(() =>
@@ -142,6 +153,7 @@ public sealed class RecentMetadataSelectionTests
         try
         {
             gallery.Show();
+            Assert.True(gallery.Activate());
             if (unstar)
             {
                 gallery.StarredOnly.IsChecked = true;
@@ -152,8 +164,13 @@ public sealed class RecentMetadataSelectionTests
             else
             {
                 gallery.Query.Text = "same";
+                gallery.List.Focus();
+                Assert.True(gallery.List.IsKeyboardFocusWithin);
+                Press(Key.F2);
+                Assert.Same(gallery.EntryName, Keyboard.FocusedElement);
                 gallery.EntryName.Text = "new name";
-                Click(gallery.Rename);
+                Press(Key.Enter);
+                Assert.Equal("new name", history.Entries[0].Name);
             }
             gallery.UpdateLayout();
             Assert.Same(next, gallery.List.Items[0]);
@@ -161,6 +178,11 @@ public sealed class RecentMetadataSelectionTests
             Assert.Null(gallery.Preview.Source);
             Assert.Empty(gallery.EntryName.Text);
             Assert.False(gallery.Pin.IsEnabled || gallery.Copy.IsEnabled || gallery.Remove.IsEnabled);
+            gallery.List.Focus();
+            Assert.True(gallery.List.IsKeyboardFocusWithin);
+            Press(Key.Delete);
+            Assert.Empty(gallery.List.SelectedItems);
+            Assert.Equal(3, history.Entries.Count);
             Click(gallery.Pin);
             Click(gallery.Remove);
             Assert.Equal(3, history.Entries.Count);
