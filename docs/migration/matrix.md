@@ -22,7 +22,7 @@
 | 快存与输出命名 | core/output/{name,quick_save}、desktop/output | 模板与路径需约束 | 批量输出 | P4 本地输出规则 | 非法模板无写入，默认命名稳定 | 支持系统下载目录、自定义已有本地绝对目录、三种环境变量语法、日期序号和重名保护 |
 | 置顶与关闭 | desktop/image_window、src/ImageWindow、platform/pin_stacking | 焦点、隐藏栈序、回收 | 对照工作 | P0 置顶拖动与关闭，P2 管理 | 多图、关闭、捕获时排除 | P0 基础实现 |
 | 剪贴板贴图和文件导入 | desktop/image_import、core/image_import。GIF/ICO/TGA/TIFF、图片/路径/文字 | 峰值内存、GIF 格式、首帧或首版 | 汇集素材 | P2 WIC/受限专用解码 | 类型边界、垃圾输入、路径/文字行为 | 支持 PNG/JPEG/BMP/GIF/ICO/TGA/TIFF、本机单文件拖入、剪贴板 PNG/GIF/DIB、文件与文字，特殊编码及跨应用交互待验 |
-| 色卡、纯文本贴图 | src/PinColorCardControls、desktop/image_import/text_pin、core/image_import | 系统字体、颜色与剪贴板差异 | 复用颜色与文本 | P2 独立内容模型 | 原文字复制、色卡编辑及转换正确 | 已接入原文复制、色卡编辑及六种格式复制，系统字体待验 |
+| 色卡、纯文本贴图 | src/PinColorCardControls、desktop/image_import/text_pin、core/image_import | 系统字体、颜色与剪贴板差异 | 复用颜色与文本 | P2 独立内容模型 | 原文字复制、色卡编辑及转换正确 | 已接入原文复制、同色保留标注与原文，换色保护已有内容，支持六种格式复制，系统字体待验 |
 | 贴图窗口变换 | desktop/image_window、core/image_transform、src/zoom | 亚像素、透明边缘 | 观察细节 | P2 WPF 渲染层持有缩放/旋转/翻转 | 保持像素、窗口位置和焦点 | 已支持适配、实际像素、指针位置滚轮缩放、GIF 滚轮调速、精确宽高缩放、旋转及双轴翻转 |
 | 贴图外观与过滤 | src/ImageWindow、core/image_transform | 原图与显示态区分 | 透明度、背景、反色灰度 | P2 视图状态和可选输出效果 | 模式切换、保持原始内容 | 已支持透明度、明暗背景、灰度、反色及复制原图或变换像素 |
 | 贴图吸附与鼠标穿透 | desktop/{image_window,platform/window_motion} | 穿透后拾回入口 | 不干扰工作 | P2 Win32 hit test 与操作面板 | 穿透可撤销、双屏换位 | 已接入相邻窗口和工作区吸附、Shift 暂停、位置锁定、穿透与托盘按编号单张取回，跨屏交互待验 |

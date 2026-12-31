@@ -20,7 +20,7 @@ internal static class DialogLayout
             Math.Clamp(bounds.Y, work.Y, work.Bottom - height), width, height);
     }
 
-    internal static void Track(Window window, FrameworkElement? header = null)
+    internal static void Track(Window window, FrameworkElement? header = null, bool followContentSize = false)
     {
         if (header != null)
         {
@@ -52,6 +52,15 @@ internal static class DialogLayout
         }
 
         window.Loaded += (_, _) => EnsureVisible();
+        if (followContentSize)
+        {
+            // A warning can appear below a dialog that was already fitted on load.
+            window.SizeChanged += (_, _) =>
+            {
+                if (window.IsLoaded && window.SizeToContent != SizeToContent.Manual)
+                    window.Dispatcher.InvokeAsync(EnsureVisible, DispatcherPriority.Loaded);
+            };
+        }
         window.DpiChanged += (_, e) =>
         {
             if (ReferenceEquals(e.OriginalSource, window))

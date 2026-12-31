@@ -6,7 +6,7 @@
 
 ## Windows 0.9.1 · 维护候选
 
-RC.1 仅修复[标注属性中意外删除和输出 A1–A4](../specs/features/windows-annotation-delete.md)。仍需在 Windows 11 复验交互、安装、升级与回退。0.9.0 仍是公开正式版。
+RC.2 补充[色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，保留 RC.1 的[标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)。新包的 Windows 11 交互、安装、升级与回退待验。0.9.0 仍是公开正式版。
 
 ## Windows 0.9.0 · 正式版
 

@@ -1,5 +1,11 @@
 # Windows 分线变更记录
 
+## main · 0.9.1-rc.2 · 维护候选，未发布
+
+- [色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md) 修复同色应用清空标注、无须恢复方向却失去编辑能力的问题。换色可能清空已有内容时，须先明确确认。
+- 继承 [#320](https://github.com/KnowSky404/Pinora/pull/320) 的标注焦点保护。RC.1 为 [`5d8523c`](https://github.com/KnowSky404/Pinora/commit/5d8523cad493cf66fc5c91f458624ead3b86254b)，[CI 52938727097 / 1](https://github.com/KnowSky404/Pinora/actions/runs/52938727097) 清单 SHA-256 为 `815bc55a45f65026cda4d5b9c88552d238c0c87f08867c69dcd17e779abf093a`。
+- 相对 0.9.0 仅有兼容修复。保留安装身份、设置格式和运行时。使用新候选号并重新验收。旧版请先另存已标注的色卡，再编辑颜色。无需旋转或镜像时避免使用恢复方向。
+
 ## main · 0.9.1-rc.1 · 维护候选，未发布
 
 - [标注属性与画布删除 A1–A4](../specs/features/windows-annotation-delete.md) 修复编辑属性时退格或 Delete 误删遮挡、随后 Enter 意外复制的风险。需要删除对象时，将焦点移回画布或使用垃圾桶按钮。

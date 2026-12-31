@@ -210,7 +210,7 @@ internal sealed partial class PinWindow : Window
             Item(Ui.EditColorDialog, () =>
             {
                 if (!busy)
-                    TextPin.EditCard(this, color.Value, updated =>
+                    TextPin.EditCard(this, color.Value, annotation?.HasMarks == true || !TextPin.IsSolidCard(original, color.Value), updated =>
                     {
                         RestoreFull();
                         annotation = null;
@@ -388,16 +388,15 @@ internal sealed partial class PinWindow : Window
 
     private void Change(PinChange change)
     {
-        if (playback == null && !busy)
-        {
-            RestoreFull();
-            Run(token => Render(change, token));
-        }
+        if (playback != null || busy) return;
+        var next = appearance.Apply(change);
+        if (next == appearance) return;
+        RestoreFull();
+        Run(token => Render(next, token));
     }
 
-    private async Task Render(PinChange change, CancellationToken token)
+    private async Task Render(PinAppearance next, CancellationToken token)
     {
-        var next = appearance.Apply(change);
         var rendered = next == default ? original :
             await Task.Run(() => Transform(original, next, token), token);
         token.ThrowIfCancellationRequested();
