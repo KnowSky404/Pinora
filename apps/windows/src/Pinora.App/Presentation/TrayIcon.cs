@@ -6,8 +6,31 @@ using Forms = System.Windows.Forms;
 
 namespace Pinora.App.Presentation;
 
+internal readonly record struct TrayAvailability(bool SettingsActive, bool CaptureBusy, bool ImportBusy)
+{
+    internal static bool IsSettingsActive(Window? settings) =>
+        settings is { IsVisible: true, WindowState: not WindowState.Minimized };
+
+    internal bool Idle => !CaptureBusy && !ImportBusy;
+    internal bool CanManagePins => !CaptureBusy && !SettingsActive;
+    internal bool CanStartTool => Idle && !SettingsActive;
+
+    internal string Hint => (Idle, SettingsActive) switch
+    {
+        (false, true) => Ui.Chinese ? "完成或取消操作，并最小化设置" : "Finish or cancel, then minimize Settings.",
+        (false, false) => Ui.Chinese ? "操作进行中，完成或取消后再试" : "Busy. Finish or cancel the current task.",
+        (true, true) => Ui.Chinese ? "设置已打开，最小化或关闭后可用" : "Minimize or close Settings to enable more actions.",
+        _ => ""
+    };
+}
+
 internal sealed class TrayIcon : IDisposable
 {
+    private enum Requirement { Idle, Tool, ManagePins }
+    private readonly Func<TrayAvailability>? availability;
+    private TrayAvailability State => availability?.Invoke() ?? default;
+    private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+
     private readonly Icon icon;
     private readonly Font menuFont = new(Ui.Chinese ? "Microsoft YaHei UI" : "Segoe UI", 10);
     private readonly Action? openSettings;
@@ -48,15 +71,43 @@ internal sealed class TrayIcon : IDisposable
         if (button == Forms.MouseButtons.Left) openSettings?.Invoke();
     }
 
-    private Forms.ToolStripMenuItem Command(string label, Action? action = null)
+    private static bool Allowed(Requirement requirement, TrayAvailability state) => requirement switch
+    {
+        Requirement.Idle => state.Idle,
+        Requirement.Tool => state.CanStartTool,
+        Requirement.ManagePins => state.CanManagePins,
+        _ => false
+    };
+
+    private static void Refresh(Forms.ToolStripItemCollection items, TrayAvailability state)
+    {
+        foreach (Forms.ToolStripItem item in items)
+            if (item.Tag is Requirement requirement)
+                item.Enabled = Allowed(requirement, state);
+    }
+
+    private Forms.ToolStripMenuItem Command(string label, Action? action = null, Requirement? requirement = null,
+        bool later = false)
     {
         var item = new Forms.ToolStripMenuItem(label.Replace("&", "&&"))
         {
-            AccessibleName = label, AutoToolTip = false, ToolTipText = label,
+            Tag = requirement, AccessibleName = label, AutoToolTip = false, ToolTipText = label,
             Padding = new Forms.Padding(10, 7, 10, 7)
         };
         if (action != null)
-            item.Click += (_, _) => action();
+        {
+            bool CanRun() => requirement == null || Allowed(requirement.Value, State);
+            item.Click += (_, _) =>
+            {
+                // Never defer a click made while busy, even if the app becomes idle again.
+                if (!CanRun()) return;
+                if (!later) action();
+                else dispatcher.InvokeAsync(() =>
+                {
+                    if (CanRun()) action();
+                }, DispatcherPriority.Background);
+            };
+        }
         return item;
     }
 
@@ -68,14 +119,15 @@ internal sealed class TrayIcon : IDisposable
         Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
         Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null,
         Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null, Action? about = null,
-        Func<int>? clickThroughCount = null, Func<bool>? hasQuickSave = null, Action? revealQuickSave = null)
+        Func<int>? clickThroughCount = null, Func<bool>? hasQuickSave = null, Action? revealQuickSave = null,
+        Func<TrayAvailability>? availability = null)
     {
+        this.availability = availability;
         openSettings = settings;
         Menu.Font = menuFont;
         Menu.Padding = new Forms.Padding(4, 5, 4, 5);
         Menu.ShowImageMargin = false;
         Menu.ShowItemToolTips = false;
-        Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         var resource = new Uri("/Pinora;component/pinora.ico", UriKind.Relative);
         using var stream = Application.GetResourceStream(resource).Stream;
         using Icon embedded = new(stream);
@@ -83,11 +135,11 @@ internal sealed class TrayIcon : IDisposable
 
         try
         {
-            void Add(string label, Action handler) =>
-                Menu.Items.Add(Command(label, handler));
-            void Later(Action handler) => dispatcher.InvokeAsync(handler, DispatcherPriority.Background);
+            void AddLater(string label, Action handler, Requirement requirement) =>
+                Menu.Items.Add(Command(label, handler, requirement, later: true));
 
-            var start = Command(Ui.CaptureRegion, () => { Menu.Close(); Later(capture); });
+            var start = Command(Ui.CaptureRegion, capture, Requirement.Idle, later: true);
+            start.Click += (_, _) => Menu.Close();
             if (hotkeyError == 0 && shortcut != null) start.ShortcutKeyDisplayString = shortcut;
             Menu.Items.Add(start);
             if (hotkeyError != 0)
@@ -96,30 +148,52 @@ internal sealed class TrayIcon : IDisposable
                 warning.Enabled = false;
                 Menu.Items.Add(unavailable = warning);
             }
+            var cancelCommand = cancel == null ? null : Command(Ui.CancelCapture, cancel);
+            if (availability != null)
+            {
+                var hint = Command("");
+                hint.AccessibleRole = Forms.AccessibleRole.StaticText;
+                hint.Enabled = hint.Available = false;
+                Menu.Items.Add(hint);
+                Menu.Opening += (_, _) =>
+                {
+                    var state = State;
+                    Refresh(Menu.Items, state);
+                    string reason = state.Hint;
+                    hint.Text = hint.AccessibleName = hint.ToolTipText = reason;
+                    hint.Available = reason.Length != 0;
+                    if (cancelCommand != null)
+                    {
+                        string label = state.ImportBusy && !state.CaptureBusy
+                            ? (Ui.Chinese ? "取消导入" : "Cancel import") : Ui.CancelCapture;
+                        cancelCommand.Text = cancelCommand.AccessibleName = cancelCommand.ToolTipText = label;
+                    }
+                };
+            }
             if (graphics != null)
-                Add(Ui.CaptureViaWindowsGraphicsCapture, () => Later(graphics));
-            if (cancel != null)
-                Add(Ui.CancelCapture, cancel);
+                AddLater(Ui.CaptureViaWindowsGraphicsCapture, graphics, Requirement.Tool);
+            if (cancelCommand != null)
+                Menu.Items.Add(cancelCommand);
             if (translate != null || recent != null || board != null)
                 Menu.Items.Add(new Forms.ToolStripSeparator());
             if (translate != null)
-                Add(Ui.TranslateTextLocallyDialog, () => Later(translate));
+                AddLater(Ui.TranslateTextLocallyDialog, translate, Requirement.Tool);
             if (recent != null)
-                Add(Ui.RecentImagesDialog, () => Later(recent));
+                AddLater(Ui.RecentImagesDialog, recent, Requirement.Tool);
             if (hasQuickSave != null && revealQuickSave != null)
             {
                 var reveal = Command(Ui.Chinese ? "定位上次快存文件" : "Show last quick save in folder",
-                    () => Later(revealQuickSave));
+                    revealQuickSave, later: true);
                 Menu.Items.Add(reveal);
                 Menu.Opening += (_, _) => reveal.Visible = hasQuickSave();
             }
             if (board != null)
-                Add(Ui.NewWhiteboardDialog, () => Later(board));
+                AddLater(Ui.NewWhiteboardDialog, board, Requirement.Tool);
             if (import != null)
             {
                 Menu.Items.Add(new Forms.ToolStripSeparator());
-                Add(Ui.PinImageFileDialog, () => Later(() => import(false)));
-                clipboardCommand = Command(Ui.PinClipboardImageFileOrText, () => Later(() => import(true)));
+                AddLater(Ui.PinImageFileDialog, () => import(false), Requirement.Tool);
+                clipboardCommand = Command(Ui.PinClipboardImageFileOrText, () => import(true), Requirement.Tool, later: true);
                 Menu.Items.Add(clipboardCommand);
             }
             if (hidePins != null && showPins != null && gather != null)
@@ -127,11 +201,11 @@ internal sealed class TrayIcon : IDisposable
                 var pins = Command(Ui.Pins);
                 pins.DropDown.ShowItemToolTips = false;
                 if (pins.DropDown is Forms.ToolStripDropDownMenu list) list.ShowImageMargin = false;
-                pins.DropDownItems.Add(Command(Ui.HideAll, hidePins));
-                pins.DropDownItems.Add(Command(Ui.ShowAll, showPins));
-                pins.DropDownItems.Add(Command(Ui.BringAllToThisDisplay, gather));
+                pins.DropDownItems.Add(Command(Ui.HideAll, hidePins, Requirement.ManagePins));
+                pins.DropDownItems.Add(Command(Ui.ShowAll, showPins, Requirement.ManagePins));
+                pins.DropDownItems.Add(Command(Ui.BringAllToThisDisplay, gather, Requirement.ManagePins));
                 if (groups != null)
-                    pins.DropDownItems.Add(Command(Ui.Chinese ? "管理贴图分组…" : "Manage pin groups…", () => Later(groups)));
+                    pins.DropDownItems.Add(Command(Ui.Chinese ? "管理贴图分组…" : "Manage pin groups…", groups, Requirement.ManagePins, later: true));
                 if (recover != null)
                 {
                     pins.DropDownItems.Add(Command(Ui.RestoreMouseInteraction, recover));
@@ -152,10 +226,10 @@ internal sealed class TrayIcon : IDisposable
                 }
                 if (retain != null && toggleRetain != null && reopen != null)
                 {
-                    var remember = Command(Ui.KeepLastClosedPinUntilExit, toggleRetain);
+                    var remember = Command(Ui.KeepLastClosedPinUntilExit, toggleRetain, Requirement.ManagePins);
                     pins.DropDownOpening += (_, _) => remember.Checked = retain();
                     pins.DropDownItems.Add(remember);
-                    pins.DropDownItems.Add(Command(Ui.ReopenLastClosedSource, reopen));
+                    pins.DropDownItems.Add(Command(Ui.ReopenLastClosedSource, reopen, Requirement.ManagePins));
                 }
                 if (entries != null && recoverPin != null)
                 {
@@ -174,7 +248,7 @@ internal sealed class TrayIcon : IDisposable
                         foreach (var entry in current)
                         {
                             var item = Command(entry.Label,
-                                () => Later(() => recoverPin(entry.Id)));
+                                () => recoverPin(entry.Id), Requirement.ManagePins, later: true);
                             item.Font = Menu.Font;
                             item.AccessibleDescription = Ui.Chinese
                                 ? "仅显示这张贴图并恢复鼠标操作。屏幕外的贴图会移回当前屏幕，保留原有锁定和透明度。"
@@ -183,12 +257,13 @@ internal sealed class TrayIcon : IDisposable
                         }
                     };
                 }
+                pins.DropDownOpening += (_, _) => Refresh(pins.DropDownItems, State);
                 Menu.Items.Add(pins);
             }
             Menu.Items.Add(new Forms.ToolStripSeparator());
-            if (settings != null) Add(Ui.SettingsDialog, () => Later(settings));
-            if (about != null) Add(Ui.About, () => Later(about));
-            Add(Ui.ExitPinora, exit);
+            if (settings != null) AddLater(Ui.SettingsDialog, settings, Requirement.Idle);
+            if (about != null) AddLater(Ui.About, about, Requirement.Idle);
+            Menu.Items.Add(Command(Ui.ExitPinora, exit));
             notification.Icon = icon;
             notification.ContextMenuStrip = Menu;
             UpdateHint(shortcut);
