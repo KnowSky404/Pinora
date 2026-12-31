@@ -37,6 +37,8 @@
 
 ## Windows 0.10 · 远程服务与代理
 
+- Alpha.10 [远程翻译原文检查 I1–I4](../specs/features/windows-translation-input.md) 在进入确认前指出不可发送的原文，保留独立测试样例的能力。
+
 - Alpha.10 [本机翻译重试 T1–T4](../specs/features/windows-translation-retry.md) 保留上次译文和选段，参数变更时清除旧结果。
 
 - Alpha.10 同步 [RC13 的样图测试 S1–S3](../specs/features/windows-retain-ocr-result.md)，在测试 OCR 模型时保留有效识别结果，不将截图和已有文字放入样例请求。
