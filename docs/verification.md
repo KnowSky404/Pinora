@@ -1,5 +1,11 @@
 # Windows 设备验收
 
+## 先松修饰键时的输出和删除
+
+[先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md) 的 Windows 11 真机验收待测。用合成图和空目录。框选按住 Ctrl+Q、Ctrl+P、Shift+C、Ctrl+Enter、Ctrl+空格，先松修饰键，保持动作键至少一个系统连发周期。换屏重选与切出再返回时，不应有新文件、贴图或剪贴板变化。核对普通保存和快存各只接受首次请求。
+
+标注时按住 Ctrl+Shift+C 或 Ctrl+Shift+T，先松 Shift，切换贴图工具栏和画布，未发生输出。选中纯色遮盖，依次按住 Shift+退格和 Shift+Delete 后先松 Shift。核对选中对象与导出像素。图库单选后以同一顺序测试删除。完全抬起后重新按下应正常工作。复验输入法组字、连续文字、调整尺寸、方向键、讲述人和真实多屏缩放。
+
 ## 历史图片回放按键
 
 [历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md) 的 Windows 11 真机验收待测。开启临时会话，只使用两张不同尺寸的合成图，快存指向空目录。截图时按 Page Up 回放。默认整图和反向拖选后，试 Ctrl+Q、Shift+Q、Ctrl+P、Shift+C、Ctrl+Shift+C 和带修饰键的 Enter、空格。检查仍是同一选区，无新增文件、贴图或复制。按住 Ctrl+Q、Ctrl+P、Ctrl+Enter 或 Ctrl+空格时先松 Ctrl，长按不得产生动作。完全松开后再按一次，应恢复正常。分别按 Ctrl+T、Ctrl+C、Ctrl+S、Ctrl+Shift+S 核对选中范围和单次输出。另验拖选、按钮焦点、长按、输入法组字、有死键布局的重音组合、翻页、Ctrl+A 和 Esc 回到冻结画面。
