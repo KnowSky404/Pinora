@@ -39,7 +39,8 @@ public static class CaptureChromeLayout
         return Clamp(viewport, barSize with { X = x, Y = below + barSize.Height <= viewport.Height ? below : above });
     }
 
-    public static DipRect Label(DipRect viewport, DipRect selection, DipRect labelSize, DipRect toolbar = default)
+    public static DipRect Label(DipRect viewport, DipRect selection, DipRect labelSize, DipRect toolbar = default,
+        DipRect notice = default)
     {
         double above = selection.Y - labelSize.Height - Gap;
         double below = selection.Bottom + Gap;
@@ -56,16 +57,40 @@ public static class CaptureChromeLayout
             if (Fits(belowToolbar) && belowToolbar >= selection.Bottom) return At(belowToolbar);
         }
 
-        ReadOnlySpan<double> fallback = [Gap, belowToolbar, aboveToolbar, 0, viewport.Height - label.Height];
+        // A session notice can wrap to several lines at either edge of the display.
+        ReadOnlySpan<double> fallback = [Gap, notice.Bottom + Gap, belowToolbar, aboveToolbar,
+            notice.Y - label.Height - Gap, 0, viewport.Height - label.Height];
         foreach (double y in fallback)
         {
             if (Fits(y)) return At(y);
         }
 
+        // If the gaps are the only reason nothing fits, keep the label clear of both controls.
+        if (!notice.IsEmpty)
+        {
+            ReadOnlySpan<double> tight = [notice.Bottom, notice.Y - label.Height, toolbar.Bottom, toolbar.Y - label.Height];
+            foreach (double y in tight)
+                if (Fits(y)) return At(y);
+
+            // On a short display, prefer moving sideways to hiding dimensions under a control.
+            ReadOnlySpan<double> columns = [0, viewport.Width - label.Width, toolbar.Right, notice.Right];
+            ReadOnlySpan<double> rows = [0, viewport.Height - label.Height, toolbar.Bottom, notice.Bottom];
+            foreach (double x in columns)
+            {
+                if (x < 0 || x + label.Width > viewport.Width) continue;
+                foreach (double y in rows)
+                {
+                    if (y < 0 || y + label.Height > viewport.Height) continue;
+                    var candidate = label with { X = x, Y = y };
+                    if (!candidate.Intersects(toolbar) && !candidate.Intersects(notice)) return candidate;
+                }
+            }
+        }
         return Clamp(viewport, At(Gap));
 
         DipRect At(double y) => label with { Y = y };
-        bool Fits(double y) => y >= 0 && y + label.Height <= viewport.Height && !At(y).Intersects(toolbar);
+        bool Fits(double y) => y >= 0 && y + label.Height <= viewport.Height &&
+            !At(y).Intersects(toolbar) && !At(y).Intersects(notice);
     }
 
     public static double PopupMaxHeight(DipRect viewport, DipRect toolbar, DipRect label)

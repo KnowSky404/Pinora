@@ -6,6 +6,51 @@ namespace Pinora.Core.Tests;
 public sealed class CaptureChromeLayoutTests
 {
     [Theory]
+    [InlineData(0, 220, 0, 0, 0)]
+    [InlineData(40, 80, 128, 46, 0)]
+    [InlineData(0, 160, 0, 80, 174)]
+    public void SessionNoticeDoesNotCoverTheSizeOrHint(double y, double height,
+        double barY, double barHeight, double noticeY)
+    {
+        var viewport = new DipRect(0, 0, 380, 220);
+        var selection = new DipRect(0, y, 380, height);
+        var bar = new DipRect(0, barY, 380, barHeight);
+        var notice = new DipRect(12, noticeY, 356, 46);
+        var size = new DipRect(0, 0, 330, 24);
+        Assert.True(CaptureChromeLayout.Label(viewport, selection, size, bar).Intersects(notice));
+        var label = CaptureChromeLayout.Label(viewport, selection, size, bar, notice);
+        AssertInside(viewport, label);
+        Assert.Equal(size.Width, label.Width);
+        Assert.False(label.Intersects(bar));
+        Assert.False(label.Intersects(notice));
+    }
+
+    [Fact]
+    public void ShortViewportUsesTheSideOfANoticeWhenNoVerticalSlotRemains()
+    {
+        var viewport = new DipRect(0, 0, 420, 120);
+        var bar = new DipRect(0, 0, 420, 92);
+        var notice = new DipRect(112, 92, 196, 28);
+        var selection = new DipRect(170, 0, 120, 120);
+        var label = CaptureChromeLayout.Label(viewport, selection, new(0, 0, 112, 28), bar, notice);
+        AssertInside(viewport, label);
+        Assert.Equal(112, label.Width);
+        Assert.False(label.Intersects(bar));
+        Assert.False(label.Intersects(notice));
+    }
+
+    [Fact]
+    public void LabelCanUseAnExactGapBetweenTheBarAndNotice()
+    {
+        var viewport = new DipRect(0, 0, 330, 150);
+        var bar = new DipRect(0, 0, 330, 80);
+        var notice = new DipRect(0, 104, 330, 46);
+        var label = CaptureChromeLayout.Label(viewport, viewport, new(0, 0, 320, 24), bar, notice);
+        Assert.Equal(bar.Bottom, label.Y);
+        Assert.Equal(notice.Y, label.Bottom);
+    }
+
+    [Theory]
     [InlineData(1, 65)]
     [InlineData(1.5, 194.0 / 3)]
     [InlineData(2, 65)]
