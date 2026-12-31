@@ -76,6 +76,46 @@ public sealed class PinCopyLifetimeTests
     });
 
     [Fact]
+    public Task FailedPinCopyRestoresTheTitleAndClosingCancelsTheRetry() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var retry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new List<CancellationToken>();
+        var pins = new PinWindows
+        {
+            CopyImage = (_, token) =>
+            {
+                attempts.Add(token);
+                return attempts.Count == 1 ? Task.FromException(new ExternalException()) : retry.Task;
+            }
+        };
+        try
+        {
+            var pin = pins.Add(new Whiteboard(128, 96, false).Create(), NativeDesktop.CursorPosition());
+            var copy = pin.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, Ui.CopyDisplayedPixelsCtrlC));
+            string title = pin.Title;
+            copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Single(attempts);
+            var body = Assert.Single(((Grid)pin.Content).Children.OfType<Grid>());
+            Assert.Equal(Ui.PinoraOperationFailedRetry, Assert.Single(body.Children.OfType<TextBlock>()).Text);
+            Assert.Equal(title, pin.Title);
+            copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(2, attempts.Count);
+            Assert.Equal(Ui.PinoraWorkingDialog, pin.Title);
+            pin.Close();
+            Assert.True(attempts[1].IsCancellationRequested);
+            retry.SetResult();
+            pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Equal(Ui.PinoraWorkingDialog, pin.Title);
+        }
+        finally
+        {
+            retry.TrySetResult();
+            pins.CloseAll();
+        }
+    });
+
+    [Fact]
     public Task FailedCopyCanBeRetriedAndClosingCancelsThePendingWrite() => StaThread.Run(() =>
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
