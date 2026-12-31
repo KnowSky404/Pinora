@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -25,7 +27,8 @@ internal sealed class HistoryReplay : Window
     internal PixelRect Area { get; private set; }
     internal CaptureAction? Choice { get; private set; }
 
-    internal HistoryReplay(IReadOnlyList<RecentImage> entries, CommandKeyState? commandKeys = null)
+    internal HistoryReplay(IReadOnlyList<RecentImage> entries, CommandKeyState? commandKeys = null,
+        CapturePreferences? preferences = null)
     {
         if (entries.Count == 0) throw new ArgumentException(nameof(entries));
         this.entries = entries;
@@ -37,25 +40,39 @@ internal sealed class HistoryReplay : Window
         Height = 760;
         DialogLayout.Track(this);
         var bar = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        Button Add(string icon, string label, Action command)
+        string? captureKey = preferences?.Shortcut?.ToString();
+        string? pinKey = preferences?.PinShortcut?.ToString();
+        bool zh = Ui.Chinese;
+        Button Add(string id, string icon, string label, Action command, params string[] shortcuts)
         {
             var button = new Button();
-            CommandIcon.Apply(button, icon, label);
+            var keys = shortcuts.Where(key => key != captureKey && key != pinKey).ToArray();
+            string help = keys.Length == 0 ? label : $"{label} ({string.Join(" / ", keys)})";
+            if (id == "Copy") help += zh
+                ? "\nEnter 执行当前按钮的操作，未聚焦按钮时复制。"
+                : "\nEnter activates the focused button. It copies when no button has focus.";
+            CommandIcon.ApplyAction(button, icon, label, help);
+            AutomationProperties.SetAutomationId(button, "Replay" + id);
+            AutomationProperties.SetAcceleratorKey(button, keys.FirstOrDefault() ?? "");
             button.Click += (_, _) => command();
             bar.Children.Add(button);
             return button;
         }
-        Add("\uE72B", Ui.Chinese ? "返回选区 (Esc)" : "Return to selection (Esc)", Close);
-        older = Add("\uE76B", Ui.Chinese ? "更早 (Page Up)" : "Older (Page Up)", () => Move(1));
-        newer = Add("\uE76C", Ui.Chinese ? "更新 (Page Down)" : "Newer (Page Down)", () => Move(-1));
-        Add("\uE73A", Ui.Chinese ? "整张图片 (Ctrl+A)" : "Whole image (Ctrl+A)", ResetArea);
-        Add("\uE70F", Ui.AnnotateE, () => Choose(CaptureAction.Edit));
-        Add("\uE74E", Ui.SaveImageS, () => Choose(CaptureAction.Save));
-        Add("\uE896", Ui.QuickSaveQ, () => Choose(CaptureAction.QuickSave));
-        Add("\uE718", Ui.PinSelectedImageP, () => Choose(CaptureAction.Pin));
-        Add("\uE8D2", Ui.ReadTextLocallyO, () => Choose(CaptureAction.Ocr));
-        Add("\uE74C", Ui.ReadQRAndBarcodesOfflineB, () => Choose(CaptureAction.Scan));
-        Add("\uE8C8", Ui.CopySelectedImageEnter, () => Choose(CaptureAction.Copy));
+        Add("Return", "\uE72B", zh ? "返回选区" : "Return to selection", Close, "Esc");
+        older = Add("Older", "\uE76B", zh ? "更早的图片" : "Older image",
+            () => Move(1), "Page Up", zh ? "逗号键" : "comma");
+        newer = Add("Newer", "\uE76C", zh ? "较新的图片" : "Newer image",
+            () => Move(-1), "Page Down", zh ? "句号键" : "period");
+        Add("Whole", "\uE73A", zh ? "整张图片" : "Whole image", ResetArea, "Ctrl+A");
+        Add("Edit", "\uE70F", zh ? "标注" : "Annotate", () => Choose(CaptureAction.Edit), "E");
+        Add("Save", "\uE74E", zh ? "另存为" : "Save as", () => Choose(CaptureAction.Save), "S", "Ctrl+S");
+        Add("QuickSave", "\uE896", zh ? "快速保存" : "Quick save",
+            () => Choose(CaptureAction.QuickSave), "Q", "Ctrl+Shift+S");
+        Add("Pin", "\uE718", zh ? "贴图" : "Pin", () => Choose(CaptureAction.Pin), "P", "Ctrl+T");
+        Add("Ocr", "\uE8D2", zh ? "本机识别文字" : "Read text locally", () => Choose(CaptureAction.Ocr), "O");
+        Add("Scan", "\uE74C", zh ? "离线识别二维码和条码" : "Read QR codes and barcodes offline",
+            () => Choose(CaptureAction.Scan), "B");
+        Add("Copy", "\uE8C8", zh ? "复制当前范围" : "Copy current selection", () => Choose(CaptureAction.Copy), "C", "Ctrl+C");
         DockPanel.SetDock(bar, Dock.Bottom);
         DockPanel.SetDock(info, Dock.Top);
         canvas.Children.Add(view);

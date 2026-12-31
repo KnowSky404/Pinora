@@ -94,10 +94,10 @@ internal static class CommandIcon
         ToolTipService.SetShowsToolTipOnKeyboardFocus(control, true);
     }
 
-    internal static void ApplyAction(Button button, string glyph, string label)
+    internal static void ApplyAction(Button button, string glyph, string label, string? help = null)
     {
         Apply(button, glyph, label);
-        EnableActionHelp(button, label);
+        EnableActionHelp(button, help ?? label);
     }
 
     internal static Button StartGroup(Button button)

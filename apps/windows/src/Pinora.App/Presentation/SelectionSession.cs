@@ -165,7 +165,7 @@ internal sealed partial class SelectionSession : IDisposable
         }
         revision++;
         var owner = windows.FirstOrDefault(w => w.IsActive) ?? windows[0];
-        var dialog = new HistoryReplay(entries, CommandKeys) { Owner = owner };
+        var dialog = new HistoryReplay(entries, CommandKeys, preferences) { Owner = owner };
         viewer = dialog;
         try
         {
