@@ -25,6 +25,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 同步 [RC.3 重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md)，保留正在编辑的草稿和效果确认，复查多屏轮选与长按输出。
+
 - Alpha.10 [折线换工具与输出按键 P1–P4、B1](../specs/features/windows-annotation-keys.md) 在切换工具时保留有效折线，避免长按连续复制或保存。
 
 - Alpha.10 同步 [主线标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)，复查属性编辑、删除、撤销及输出像素。
@@ -77,7 +79,7 @@
 
 ## Windows 0.9.1 · 维护候选
 
-RC.2 补充[色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，保留 RC.1 的[标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)。新包的 Windows 11 交互、安装、升级与回退待验。0.9.0 仍是公开正式版。
+RC.3 修复[重做丢弃标注修改 H1–H4](../specs/features/windows-annotation-redo.md)，包含 RC.2 的[色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，保留 RC.1 的[标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)。新包的 Windows 11 交互、安装、升级与回退待验。0.9.0 仍是公开正式版。
 
 ## Windows 0.9.0 · 正式版
 
