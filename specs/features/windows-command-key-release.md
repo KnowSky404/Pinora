@@ -20,3 +20,7 @@ High Priestess 只读定位影响面。Magician 在 pinora-overlay-keys 的 task
 Justice 从会话边界独立推演长按风险。[跨回放对照](https://github.com/KnowSky404/Pinora/actions/runs/52964189812) 在仅修正单窗口的版本上保留 489 项通过，新增两个方向均出现意外快存请求。补测在精调框按 Ctrl+Q 后先松 Ctrl，按住 Q 用 Esc 收起精调。在截图和编辑菜单中先松 Ctrl，继续按住 Enter。另测异步输出时完全松开 Ctrl+S，取消后第一次按下直接重试。见[精调、菜单与重试对照](https://github.com/KnowSky404/Pinora/actions/runs/52964564050)。
 
 [贴图菜单与图库按钮对照](https://github.com/KnowSky404/Pinora/actions/runs/52965084792) 使用已压平为全黑像素的合成文字贴图和模拟回调。确认有意复制原文仍提供原始文字。未更改手动复制原文的内容、警示或数据格式。
+
+## Preview 回移
+
+develop 集成主线 [#341](https://github.com/KnowSky404/Pinora/pull/341) 的维护修复，保持 Preview 独立的绘图焦点、菜单快捷键、图库识别和另存重试路径。O3 在 Preview 增加可编辑的预设名称框。在输入框按下的动作键即使先收起精调也必须等到抬起后才可输出。只记录按键状态，文本、输入法和下拉列表继续交给预设控件处理。见[预设输入对照](https://github.com/KnowSky404/Pinora/actions/runs/52966665375)。Emperor 回移与补充验证，Justice 独立审查。
