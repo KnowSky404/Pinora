@@ -61,6 +61,7 @@ public sealed class RecentEmptyStateTests
             Assert.False(history.Remember(image));
             Assert.Equal(0, history.Revision);
             var notice = AutomationProperties.GetHelpText(gallery.Keep);
+            Assert.StartsWith(Ui.Chinese ? "勾选后" : "When checked", notice);
             Assert.Contains(Ui.Chinese ? "取消勾选会清空列表" : "Unchecking clears the list", notice);
             Assert.Contains(Ui.Chinese ? "关闭此窗口不会清空列表" : "Closing this window keeps it", notice);
 
@@ -133,6 +134,7 @@ public sealed class RecentEmptyStateTests
 
     [Theory]
     [InlineData("zh-CN", false)]
+    [InlineData("zh-CN", true)]
     [InlineData("en-US", true)]
     public Task CacheWarningReplacesOrdinaryHintsUntilRecovery(string locale, bool pending) => StaThread.Run(() =>
     {
@@ -169,6 +171,28 @@ public sealed class RecentEmptyStateTests
                 Assert.DoesNotContain(Ui.RememberOutputsUntilExit, gallery.EmptyHint.Text);
                 Assert.Equal(pending, history.Enabled);
                 Assert.Empty(history.Entries);
+                if (pending)
+                {
+                    var warning = gallery.Empty.Text;
+                    Assert.True(history.Remember(new Whiteboard(18, 14, false).Create()));
+                    gallery.Query.Text = "no match";
+                    gallery.UpdateLayout();
+                    Assert.Equal(warning, gallery.Empty.Text);
+                    Assert.Contains("1", gallery.EmptyHint.Text);
+                    Assert.Contains(Ui.Chinese ? "暂存目录" : "cache folder", gallery.EmptyHint.Text);
+                    Assert.True(gallery.ResetEmpty.IsVisible);
+                    var host = Assert.IsType<Grid>(gallery.EmptyState.Parent);
+                    Assert.True(gallery.EmptyState.ActualHeight <= host.ActualHeight);
+                    Click(gallery.ResetEmpty);
+                    Assert.Same(history.Entries[0].Image, gallery.Preview.Source);
+                    gallery.List.UnselectAll();
+                    Assert.Equal(warning, gallery.Empty.Text);
+                    Assert.Contains(Ui.Chinese ? "选择图片" : "Select an image", gallery.EmptyHint.Text);
+                    Assert.False(gallery.ResetEmpty.IsVisible || gallery.Remove.IsEnabled);
+                    Click(gallery.Clear);
+                    Assert.Empty(history.Entries);
+                    Assert.True(cache.PendingSave);
+                }
                 Click(gallery.ToggleAuto);
                 StaThread.Until(() => gallery.Panel.IsEnabled);
                 Assert.False(cache.Failed || cache.PendingSave || cache.Enabled);

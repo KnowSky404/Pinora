@@ -157,18 +157,19 @@ internal partial class RecentWindow : Window
 
     private (string Title, string Hint) EmptyMessage(int total, bool filtered)
     {
-        if (filtered)
-            return (Ui.Chinese ? $"没有匹配的图片。列表中仍有 {total} 张。" : $"No matches. {total} still in history.", "");
-        if (total > 0)
-            return (Ui.Chinese ? "请从列表中选择图片。" : "Select an image from the list.", "");
-
-        // An empty session does not mean that the encrypted cache is empty.
+        string selection = filtered
+            ? Ui.Chinese ? $"没有匹配的图片。列表中仍有 {total} 张。" : $"No matches. {total} still in history."
+            : total == 0 ? "" : Ui.Chinese ? "请从列表中选择图片。" : "Select an image from the list.";
+        // A narrow window may scroll the storage notice out of view. Keep both the
+        // warning and the way back to the list visible, even with a filter applied.
+        string hint = selection.Length == 0 ? "" : "\n" + selection;
         if (automatic?.Failed == true)
             return (Ui.Chinese ? "自动暂存不可用" : "Automatic history unavailable",
-                Ui.Chinese ? "请检查暂存目录。之前的图片可能仍在磁盘上。" : "Check the cache folder. Earlier images may still be on disk.");
+                (Ui.Chinese ? "请检查暂存目录。之前的图片可能仍在磁盘上。" : "Check the cache folder. Earlier images may still be on disk.") + hint);
         if (automatic?.PendingSave == true)
             return (Ui.Chinese ? "自动暂存尚未同步" : "Automatic history not synced",
-                Ui.Chinese ? "请检查暂存目录，然后关闭此窗口重试。" : "Check the cache folder, then close this window to retry.");
+                (Ui.Chinese ? "请检查暂存目录，然后关闭此窗口重试。" : "Check the cache folder, then close this window to retry.") + hint);
+        if (total > 0) return (selection, "");
         return recent.Enabled ? (Ui.NoRecentOutputsYet, Ui.RecentOutputHint) : (Ui.HistoryIsOff, Ui.EnableHistoryHint);
     }
 
