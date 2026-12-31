@@ -30,7 +30,8 @@ internal sealed class CommandKeyState
         menu.PreviewKeyDown += (_, e) =>
         {
             bool repeat = IsRepeat(e);
-            if (e.Key is Key.Enter or Key.Space && (repeat || Keyboard.Modifiers != ModifierKeys.None))
+            if (e.Key is Key.Enter or Key.Space && (repeat || Keyboard.Modifiers != ModifierKeys.None) ||
+                e.Key == Key.Escape && repeat)
                 e.Handled = true;
         };
     }
@@ -40,7 +41,7 @@ internal sealed class CommandKeyState
     internal bool IsRepeat(KeyEventArgs e)
     {
         var key = ShortcutKeys.EventKey(e);
-        if (key is Key.Enter or Key.Space or Key.C or Key.E or Key.S or Key.Q or Key.P or Key.T
+        if (key is Key.Enter or Key.Space or Key.Escape or Key.C or Key.E or Key.S or Key.Q or Key.P or Key.T
             or Key.O or Key.B or Key.L or Key.Delete or Key.Back)
         {
             // A routed command without a physical key-down has no matching key-up.
