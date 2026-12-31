@@ -15,6 +15,7 @@ public partial class PreferencesWindow
     private RemoteSettingsDraft? remoteDraft;
     private ProxySettings? network;
     private bool requiresReopen;
+    private bool remoteRecoveryRequired;
     private bool RemoteChanged => remoteDraft?.Changed == true || network?.Changed == true;
 
     private void InitializeNetwork()
@@ -123,7 +124,10 @@ public partial class PreferencesWindow
                     persistent: true);
                 return false;
             }
-            ShowNotice(error.RecoveryRequired
+            // A retry against the same interrupted draft can report only a stale snapshot.
+            // Keep the original recovery instructions until the user reopens settings.
+            remoteRecoveryRequired |= error.RecoveryRequired;
+            ShowNotice(remoteRecoveryRequired
                 ? Ui.Chinese ? "保存未完成，远程发送已暂停。请重新打开设置并核对服务与代理。"
                     : "Save incomplete. Sending paused. Reopen Settings and review services and proxy."
                 : Ui.Chinese ? "配置已变更或无法写入。请核对其他窗口的修改和 Windows 凭据管理器后重试。"

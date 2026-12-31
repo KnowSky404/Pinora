@@ -2,6 +2,8 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.10 [快捷键注册失败时的定位 H1–H4](../specs/features/windows-shortcut-registration.md) 保存时把焦点返回实际未注册的动作，保留草稿和原绑定。
+
 - Alpha.10 [托盘命令可用性 U1–U4](../specs/features/windows-tray-availability.md) 在操作冲突发生前说明原因，按实际状态保留区域截图、恢复和退出。
 
 - Alpha.10 [回放来源提示 R1–R4](../specs/features/windows-replay-origin.md) 在回放中从标注返回或清除快照时，逐屏说明当前来源和 F5 刷新方法。

@@ -220,7 +220,7 @@ public partial class PinoraApplication : Application
         var oldCapture = messages!;
         var oldPin = pinKey!;
         var added = new System.Collections.Generic.List<HotkeyWindow>();
-        HotkeyWindow Reserve(CaptureShortcut? shortcut, Action trigger)
+        HotkeyWindow Reserve(ShortcutTarget target, CaptureShortcut? shortcut, Action trigger)
         {
             if (shortcut != null)
             {
@@ -231,8 +231,8 @@ public partial class PinoraApplication : Application
             }
             var next = new HotkeyWindow(trigger, capture!.LayoutChanged, shortcut);
             added.Add(next);
-            if (next.RegistrationError != 0)
-                throw new InvalidOperationException();
+            if (next.UnavailableShortcut is { } unavailable)
+                throw new ShortcutRegistrationException(target, unavailable);
             return next;
         }
         TrayIcon? nextTray = null;
@@ -241,8 +241,8 @@ public partial class PinoraApplication : Application
         {
             if (values.Shortcut != null && values.PinShortcut == values.Shortcut)
                 throw new InvalidOperationException();
-            nextCapture = Reserve(values.Shortcut, StartCapture);
-            nextPin = Reserve(values.PinShortcut, PinClipboard);
+            nextCapture = Reserve(ShortcutTarget.Capture, values.Shortcut, StartCapture);
+            nextPin = Reserve(ShortcutTarget.PinClipboard, values.PinShortcut, PinClipboard);
             nextTray = CreateTray(nextCapture, values);
             nextTray.UpdatePinShortcut(nextPin.Shortcut?.ToString(), nextPin.RegistrationError);
             values.Save(SettingsPath);
