@@ -168,6 +168,71 @@ public sealed class ExportEscapeTests
     });
 
     [Fact]
+    public Task EscapeReturnsToTheOtherCanvasEvenAfterCanceledOutput() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var left = new PixelRect(work.X, work.Y, 380, 320);
+        var area = left with { Width = 760 };
+        var frame = new Whiteboard(left.Width, left.Height, false).Create();
+        var owner = new OverlayWindow(left, frame);
+        var other = new OverlayWindow(left with { X = left.Right }, frame);
+        var outputs = new List<BitmapSource>();
+        var editor = new EditorWindow(new Whiteboard(area.Width, area.Height, false).Create(), (_, image, _) =>
+        {
+            outputs.Add(image);
+            return Task.FromResult(false);
+        });
+        try
+        {
+            owner.ShowOnDisplay();
+            other.ShowOnDisplay();
+            owner.ShowActions(area);
+            owner.BeginAnnotation(editor, area, true);
+            other.BeginAnnotation(editor, area, false);
+            var layer = editor.Layer;
+            var cover = layer.Create(MarkTool.Redact, [new(500, 80), new(580, 160)], Brushes.Black, 2, "");
+            layer.Add(cover.Tool, cover);
+            var canvas = Assert.Single(((Grid)other.Content).Children.OfType<Canvas>()
+                .SelectMany(c => c.Children.OfType<AnnotationSurface>()));
+            Assert.True(other.Activate());
+            Assert.True(canvas.Focus());
+            var tab = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(canvas)!, 0, Key.Tab)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            canvas.RaiseEvent(tab);
+            Assert.True(tab.Handled && editor.Workspace.IsKeyboardFocusWithin);
+            OpenExport(editor);
+            for (int pass = 1; pass <= 2; pass++)
+            {
+                Assert.True(editor.Radius.Focus());
+                editor.Radius.Text = pass.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                Assert.True(Escape(editor.Radius, Keyboard.PreviewKeyDownEvent).Handled);
+                var held = Escape(canvas, Keyboard.PreviewKeyDownEvent);
+                Assert.True(held.IsRepeat && held.Handled);
+                Escape(canvas, Keyboard.PreviewKeyUpEvent);
+                Assert.Equal(pass - 1, outputs.Count);
+                Click(editor.CopyCommand);
+                StaThread.Until(() => editor.IsEnabled);
+                Assert.False(editor.Accepted);
+                Assert.Same(canvas, Keyboard.FocusedElement);
+                Assert.Same(cover, layer.Hit(new(540, 120)));
+                Assert.Equal(pass, outputs.Count);
+                var sample = new byte[4];
+                outputs[^1].CopyPixels(new Int32Rect(540, 120, 1, 1), sample, 4, 0);
+                Assert.Equal(new byte[] { 0, 0, 0, 255 }, sample);
+            }
+        }
+        finally
+        {
+            editor.Close();
+            other.EndAnnotation();
+            owner.EndAnnotation();
+            other.Close();
+            owner.Close();
+        }
+    });
+
+    [Fact]
     public Task CompositionAndColorPickerKeepFirstEscape() => Check(false, (editor, canvas, outputs) =>
     {
         OpenExport(editor);
