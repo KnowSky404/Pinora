@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.Core;
+using Pinora.Platform.Windows;
 using Xunit;
 
 namespace Pinora.Windows.Tests;
@@ -17,6 +18,40 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class CaptureGuideTests
 {
+    [Fact]
+    public Task StartCapturePrecedesShortcutWithoutSavingOrTakingInitialFocus() => StaThread.Run(() =>
+    {
+        int captures = 0, saves = 0;
+        var slots = new LoadSlots();
+        var window = new PreferencesWindow(new(ShortcutDigit: 9), _ => saves++, _ => LoginStartupState.Off,
+            startCapture: () => captures++, remoteSlots: slots) { Width = 540, Height = 360 };
+        try
+        {
+            window.Show();
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.False(window.CaptureNow.IsKeyboardFocusWithin);
+            Assert.False(window.CaptureNow.IsDefault);
+            Assert.True(window.SaveButton.IsDefault);
+            Assert.Equal(0, captures);
+
+            Assert.True(window.CaptureNow.Focus());
+            Assert.True(window.CaptureNow.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+            Assert.Same(window.Shortcut, Keyboard.FocusedElement);
+            window.Shortcut.SelectedItem = CaptureShortcut.Digit(6);
+            Assert.True(window.Shortcut.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous)));
+            Assert.Same(window.CaptureNow, Keyboard.FocusedElement);
+            Assert.Equal(0, captures);
+
+            window.CaptureNow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, captures);
+            Assert.True(window.Unsaved.IsVisible);
+            Assert.Equal(CaptureShortcut.Digit(6), window.Shortcut.SelectedItem);
+            Assert.Equal(0, saves);
+            Assert.Empty(slots.Writes);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData("zh-CN", true, false)]
     [InlineData("en-US", false, true)]
@@ -27,7 +62,8 @@ public sealed class CaptureGuideTests
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
             var saved = new CapturePreferences(null, DelaySeconds: 5) { EditOnDone = edit, DoubleClickCopy = doubleClick };
-            var window = new PreferencesWindow(saved, _ => Assert.Fail(), startCapture: () => Assert.Fail())
+            var window = new PreferencesWindow(saved, _ => Assert.Fail(), _ => LoginStartupState.Off,
+                startCapture: () => Assert.Fail(), remoteSlots: new LoadSlots())
             {
                 Width = 540, Height = 360
             };
@@ -103,12 +139,20 @@ public sealed class CaptureGuideTests
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
         var saved = new CapturePreferences(null, CustomShortcut: "Control+KeyA", PinBinding: "Ctrl+KeyC");
-        var window = new PreferencesWindow(saved, _ => Assert.Fail());
+        var window = new PreferencesWindow(saved, _ => Assert.Fail(), _ => LoginStartupState.Off,
+            remoteSlots: new LoadSlots());
         try
         {
             window.Show();
-            window.CaptureGuide.IsExpanded = true;
             window.UpdateLayout();
+            Assert.Equal(Visibility.Collapsed, window.CaptureNow.Visibility);
+            Assert.Equal(Visibility.Collapsed, window.CaptureScope.Visibility);
+            Assert.True(window.Shortcut.Focus());
+            var toggle = Descendants<ToggleButton>(window.CaptureGuide).First();
+            Assert.True(toggle.Focus());
+            Press(toggle, Key.Enter);
+            window.UpdateLayout();
+            Assert.True(window.CaptureGuide.IsExpanded);
             Assert.True(window.GuideWarning.IsVisible);
             Assert.Contains("Ctrl+A", window.GuideWarning.Text);
             Assert.Contains("Ctrl+C", window.GuideWarning.Text);
