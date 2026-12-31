@@ -18,10 +18,14 @@ public sealed class ToolbarVisualTests
 {
     [Theory]
     [InlineData("zh-CN", 870, false)]
+    [InlineData("en-US", 870, false)]
+    [InlineData("zh-CN", 470, true)]
     [InlineData("en-US", 470, true)]
     public Task WindowAndSelectionGuidanceRenderInTheOverlay(string language, int width, bool edit) => StaThread.Run(() =>
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        bool zh = language == "zh-CN";
+        string sample = $"{language}-{width}";
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var area = new PixelRect(work.X, work.Y, width, 340);
         var box = new PixelRect(work.X + 36, work.Y + 60, width - 72, 160);
@@ -57,7 +61,7 @@ public sealed class ToolbarVisualTests
             var initial = surface.LabelBounds(dpi);
             overlay.Note(Pinora.App.Ui.FullDesktopRetainedInMemoryF);
             CheckNotice();
-            SaveSample(content, $"window-notice-{width}", false, 1.25);
+            SaveSample(content, $"window-notice-{sample}", false, 1.25);
             overlay.Note("");
             overlay.UpdateLayout();
             Assert.Equal(initial, surface.LabelBounds(dpi));
@@ -67,8 +71,8 @@ public sealed class ToolbarVisualTests
             var dimensions = $"{box.Width} × {box.Height} px";
             Assert.StartsWith(dimensions, preview);
             if (content.ActualWidth >= 410)
-                Assert.Contains(edit ? "select window" : "选窗口", preview);
-            SaveSample(content, $"window-hint-{width}", false, 1.25);
+                Assert.Contains(zh ? "选窗口" : "select window", preview);
+            SaveSample(content, $"window-hint-{sample}", false, 1.25);
             overlay.ShowActions(box);
             overlay.UpdateLayout();
             string selected = surface.LabelText(dpi);
@@ -76,23 +80,24 @@ public sealed class ToolbarVisualTests
             if (content.ActualWidth >= 410)
             {
                 Assert.NotEqual(preview, selected);
-                Assert.Contains(edit ? "Enter to annotate" : "Enter 复制", selected);
+                string enter = edit ? zh ? "Enter 标注" : "Enter to annotate" : zh ? "Enter 复制" : "Enter to copy";
+                Assert.Contains(enter, selected);
             }
-            else Assert.DoesNotContain(edit ? "select window" : "选窗口", selected);
+            else Assert.DoesNotContain(zh ? "选窗口" : "select window", selected);
             Assert.InRange(surface.LabelBounds(dpi).Right, 0, content.ActualWidth);
-            SaveSample(content, $"selection-hint-{width}", false, 1.25);
+            SaveSample(content, $"selection-hint-{sample}", false, 1.25);
             overlay.Note(Pinora.App.Ui.StoredDesktopFForLiveCapture);
             CheckNotice();
-            SaveSample(content, $"replay-{width}", false, 1.25);
+            SaveSample(content, $"replay-{sample}", false, 1.25);
             overlay.ShowActions(area);
             CheckNotice();
-            SaveSample(content, $"selection-notice-{width}", false, 1.25);
+            SaveSample(content, $"selection-notice-{sample}", false, 1.25);
             overlay.Note(Pinora.App.Ui.StoredDesktopRemovedFForLive);
             CheckNotice();
-            SaveSample(content, $"replay-cleared-{width}", false, 1.25);
+            SaveSample(content, $"replay-cleared-{sample}", false, 1.25);
             overlay.WarnSelection(Pinora.App.Ui.ReplayWarning(Pinora.App.Ui.NoStoredDesktopForThisLayout));
             CheckNotice();
-            SaveSample(content, $"replay-warning-{width}", false, 1.25);
+            SaveSample(content, $"replay-warning-{sample}", false, 1.25);
         }
         finally { overlay.Close(); }
     });
