@@ -79,14 +79,23 @@ internal sealed class HistoryReplay : Window
             Select(origin, Point(e));
             view.ReleaseMouseCapture();
         };
+        // WPF clears IsRepeat on any key-up, even when only Ctrl was released.
+        // A rejected chord must not turn into a bare command while its key is held.
+        var heldCommands = new HashSet<Key>();
+        Activated += (_, _) => heldCommands.RemoveWhere(Keyboard.IsKeyUp);
+        PreviewKeyUp += (_, e) => heldCommands.Remove(ShortcutKeys.EventKey(e));
         PreviewKeyDown += (_, e) =>
         {
+            bool repeat = e.IsRepeat;
+            var key = ShortcutKeys.EventKey(e);
+            if (key is Key.Enter or Key.Space or Key.C or Key.E or Key.S or Key.Q or Key.P or Key.T or Key.O or Key.B)
+                repeat |= !heldCommands.Add(key);
             if (e.Key is Key.Tab or Key.System or Key.ImeProcessed or Key.DeadCharProcessed) return;
             var modifiers = Keyboard.Modifiers;
             if (e.Key is Key.Enter or Key.Space)
             {
                 // Block activation before WPF can forward these keys to a focused button.
-                if (e.IsRepeat || modifiers != ModifierKeys.None || view.IsMouseCaptured)
+                if (repeat || modifiers != ModifierKeys.None || view.IsMouseCaptured)
                 {
                     e.Handled = true;
                     return;
@@ -95,7 +104,7 @@ internal sealed class HistoryReplay : Window
             }
             if ((modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) != 0) return;
             e.Handled = true;
-            if (e.IsRepeat) return;
+            if (repeat) return;
             switch (e.Key, modifiers)
             {
                 case (Key.Escape, ModifierKeys.None): Close(); break;
