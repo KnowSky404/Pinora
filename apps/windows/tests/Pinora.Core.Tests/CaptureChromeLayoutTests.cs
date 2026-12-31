@@ -26,6 +26,20 @@ public sealed class CaptureChromeLayoutTests
     }
 
     [Fact]
+    public void ShortViewportUsesTheSideOfANoticeWhenNoVerticalSlotRemains()
+    {
+        var viewport = new DipRect(0, 0, 420, 120);
+        var bar = new DipRect(0, 0, 420, 92);
+        var notice = new DipRect(112, 92, 196, 28);
+        var selection = new DipRect(170, 0, 120, 120);
+        var label = CaptureChromeLayout.Label(viewport, selection, new(0, 0, 112, 28), bar, notice);
+        AssertInside(viewport, label);
+        Assert.Equal(112, label.Width);
+        Assert.False(label.Intersects(bar));
+        Assert.False(label.Intersects(notice));
+    }
+
+    [Fact]
     public void LabelCanUseAnExactGapBetweenTheBarAndNotice()
     {
         var viewport = new DipRect(0, 0, 330, 150);

@@ -71,6 +71,20 @@ public static class CaptureChromeLayout
             ReadOnlySpan<double> tight = [notice.Bottom, notice.Y - label.Height, toolbar.Bottom, toolbar.Y - label.Height];
             foreach (double y in tight)
                 if (Fits(y)) return At(y);
+
+            // On a short display, prefer moving sideways to hiding dimensions under a control.
+            ReadOnlySpan<double> columns = [0, viewport.Width - label.Width, toolbar.Right, notice.Right];
+            ReadOnlySpan<double> rows = [0, viewport.Height - label.Height, toolbar.Bottom, notice.Bottom];
+            foreach (double x in columns)
+            {
+                if (x < 0 || x + label.Width > viewport.Width) continue;
+                foreach (double y in rows)
+                {
+                    if (y < 0 || y + label.Height > viewport.Height) continue;
+                    var candidate = label with { X = x, Y = y };
+                    if (!candidate.Intersects(toolbar) && !candidate.Intersects(notice)) return candidate;
+                }
+            }
         }
         return Clamp(viewport, At(Gap));
 
