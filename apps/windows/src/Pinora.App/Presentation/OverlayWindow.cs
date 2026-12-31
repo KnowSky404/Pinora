@@ -389,10 +389,9 @@ internal sealed partial class OverlayWindow : Window
             inlineEditor.InlineKey(e, commandKeys);
             return;
         }
-        if (EditingSize && e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         bool repeat = commandKeys.IsRepeat(e);
-        // The editable preset owns typing. Track a held command across dismissal without consuming it.
-        if (EditingSize && fields.PresetOwns(e.Key)) return;
+        // Let the IME and preset editor own typing while retaining the physical press across dismissal.
+        if (EditingSize && (e.Key is Key.ImeProcessed or Key.DeadCharProcessed || fields.PresetOwns(e.Key))) return;
         var key = ShortcutKeys.EventKey(e);
         var modifiers = Keyboard.Modifiers;
         if ((repeat || modifiers != ModifierKeys.None) && key is Key.Enter or Key.Space ||

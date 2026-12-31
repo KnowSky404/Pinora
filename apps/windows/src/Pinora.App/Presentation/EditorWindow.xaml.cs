@@ -620,7 +620,7 @@ public partial class EditorWindow : Window
                 ? FocusNavigationDirection.Last : FocusNavigationDirection.First));
             return;
         }
-        if (e.Key == Key.Space && modifiers == ModifierKeys.None && !e.IsRepeat && Mouse.Captured == null &&
+        if (e.Key == Key.Space && modifiers == ModifierKeys.None && !repeat && Mouse.Captured == null &&
             Tool is MarkTool.Text or MarkTool.Number or MarkTool.Select &&
             FocusedCanvas is { } view && e.OriginalSource == view)
         {

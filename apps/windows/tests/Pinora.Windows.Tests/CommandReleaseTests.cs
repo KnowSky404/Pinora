@@ -190,6 +190,28 @@ public sealed class CommandReleaseTests
     });
 
     [Fact]
+    public Task ReleasingShiftBeforeSpaceDoesNotStartACanvasLabel() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(new Whiteboard(340, 210, false).Create(),
+            (_, _, _) => throw new InvalidOperationException());
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            editor.ToolButton(MarkTool.Text).IsChecked = true;
+            editor.FocusDrawing();
+            var view = Assert.IsType<AnnotationSurface>(Target);
+            ReleaseShift(Key.Space);
+            RepeatThenRelease(Key.Space);
+            Assert.Same(view, Target);
+            Assert.False(editor.Layer.CanUndo);
+            Press(Key.Space);
+            Assert.IsType<TextBox>(Target);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
     public Task ReleasingShiftDoesNotCopyAnOpenPin() => StaThread.Run(() =>
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());

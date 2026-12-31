@@ -23,4 +23,4 @@ Justice 从会话边界独立推演长按风险。[跨回放对照](https://gith
 
 ## Preview 回移
 
-develop 集成主线 [#341](https://github.com/KnowSky404/Pinora/pull/341) 的维护修复，保持 Preview 独立的绘图焦点、菜单快捷键、图库识别和另存重试路径。O3 在 Preview 增加可编辑的预设名称框。在输入框按下的动作键即使先收起精调也必须等到抬起后才可输出。只记录按键状态，文本、输入法和下拉列表继续交给预设控件处理。见[预设输入对照](https://github.com/KnowSky404/Pinora/actions/runs/52966665375)。Emperor 回移与补充验证，Justice 独立审查。
+develop 集成主线 [#341](https://github.com/KnowSky404/Pinora/pull/341) 的维护修复，保持 Preview 独立的绘图焦点、菜单快捷键、图库识别和另存重试路径。O3 在 Preview 增加可编辑的预设名称框。在输入框按下的动作键即使先收起精调也必须等到抬起后才可输出。另验 O4 的空格放置，先松 Shift 不应在画布中央启动文字输入，完全松开后可再次按空格放置。只记录按键状态，文本、输入法和下拉列表继续交给预设控件处理。见[预设输入对照](https://github.com/KnowSky404/Pinora/actions/runs/52966665375)。Emperor 回移与补充验证，Justice 独立审查。
