@@ -1,0 +1,186 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+using static Pinora.Windows.Tests.CommandKeyInput;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class CommandReleaseTests
+{
+    // WPF forgets the previous key on any key-up. Reproduce the event sequence
+    // before the user lifts the command key, with no global input or real output.
+    private static UIElement Target => Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
+
+    private static void ReleaseShift(Key command, ModifierKeys remaining = ModifierKeys.None)
+    {
+        var modifiers = remaining | ModifierKeys.Shift;
+        if (remaining == ModifierKeys.Control)
+            Send(Target, Key.LeftCtrl, remaining, Keyboard.PreviewKeyDownEvent);
+        Send(Target, Key.LeftShift, modifiers, Keyboard.PreviewKeyDownEvent);
+        Send(Target, command, modifiers, Keyboard.PreviewKeyDownEvent);
+        Send(Target, Key.LeftShift, remaining, Keyboard.PreviewKeyUpEvent, command);
+    }
+
+    private static void RepeatThenRelease(Key command, ModifierKeys remaining = ModifierKeys.None)
+    {
+        var repeated = Send(Target, command, remaining, Keyboard.PreviewKeyDownEvent);
+        Assert.False(repeated.IsRepeat);
+        if (Keyboard.FocusedElement is UIElement target)
+            Send(target, command, remaining, Keyboard.PreviewKeyUpEvent);
+    }
+
+    private static void Press(Key command, ModifierKeys modifiers = ModifierKeys.None)
+    {
+        Send(Target, command, modifiers, Keyboard.PreviewKeyDownEvent);
+        if (Keyboard.FocusedElement is UIElement target)
+            Send(target, command, modifiers, Keyboard.PreviewKeyUpEvent);
+    }
+
+    [Fact]
+    public Task ReleasingShiftDoesNotRemoveTheSelectedRecentImage() => StaThread.Run(() =>
+    {
+        var history = new RecentImages();
+        history.Configure(true, 5);
+        Assert.True(history.Remember(new Whiteboard(48, 40, false).Create()));
+        Assert.True(history.Remember(new Whiteboard(36, 28, false).Create()));
+        var before = history.Entries.ToArray();
+        var revision = history.Revision;
+        var gallery = new RecentWindow(history);
+        try
+        {
+            gallery.Show();
+            Assert.True(gallery.Activate());
+            gallery.List.Focus();
+            Assert.True(gallery.List.IsKeyboardFocusWithin);
+            Assert.Same(before[0], Assert.Single(gallery.List.SelectedItems.Cast<RecentImage>()));
+            ReleaseShift(Key.Delete);
+            Assert.Equal(revision, history.Revision);
+            RepeatThenRelease(Key.Delete);
+            Assert.Equal(2, history.Entries.Count);
+            Assert.Equal(revision, history.Revision);
+            Assert.Same(before[0], gallery.List.SelectedItem);
+            Assert.Same(before[0].Image, gallery.Preview.Source);
+
+            Press(Key.Delete);
+            Assert.Same(before[1], Assert.Single(history.Entries));
+        }
+        finally { gallery.Close(); }
+    });
+
+    [Theory]
+    [InlineData(Key.C, false)]
+    [InlineData(Key.C, true)]
+    [InlineData(Key.T, false)]
+    [InlineData(Key.T, true)]
+    public Task ReleasingShiftDoesNotAcceptTheEditorImage(Key command, bool inline) => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var image = new Whiteboard(340, 210, false).Create();
+        var outputs = new List<CaptureAction>();
+        var editor = new EditorWindow(image, (action, _, _) => { outputs.Add(action); return Task.FromResult(false); });
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var area = new PixelRect(work.X, work.Y, 340, 210);
+        var overlay = inline ? new OverlayWindow(area, image) : null;
+        try
+        {
+            if (overlay == null)
+            {
+                editor.Show();
+                Assert.True(editor.Activate());
+            }
+            else
+            {
+                overlay.ShowOnDisplay();
+                overlay.ShowActions(area);
+                overlay.BeginAnnotation(editor, area, true);
+                Assert.True(overlay.Activate());
+            }
+            editor.FocusDrawing();
+            Assert.IsType<AnnotationSurface>(Target);
+            ReleaseShift(command, ModifierKeys.Control);
+            Assert.Empty(outputs);
+            RepeatThenRelease(command, ModifierKeys.Control);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Empty(outputs);
+            Assert.False(editor.Accepted);
+
+            editor.FocusDrawing();
+            Press(command, ModifierKeys.Control);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Equal(command == Key.C ? CaptureAction.Copy : CaptureAction.Pin, Assert.Single(outputs));
+        }
+        finally
+        {
+            editor.Close();
+            overlay?.EndAnnotation();
+            overlay?.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(Key.Back)]
+    [InlineData(Key.Delete)]
+    public Task ReleasingShiftDoesNotDeleteAMaskOnTheCanvas(Key command) => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(new Whiteboard(340, 210, false).Create(), (_, _, _) => throw new InvalidOperationException());
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            var layer = editor.Layer;
+            var cover = layer.Create(MarkTool.Redact, [new(10, 10), new(60, 60)], Brushes.Black, 2, "");
+            layer.Add(cover.Tool, cover);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            var point = new Point(32, 24);
+            editor.SelectAt(point);
+            editor.FocusDrawing();
+            Assert.Same(cover, layer.Hit(point));
+            ReleaseShift(command);
+            Assert.Same(cover, layer.Hit(point));
+            RepeatThenRelease(command);
+            Assert.Same(cover, layer.Hit(point));
+            Assert.True(layer.CanUndo);
+            Press(command);
+            Assert.Null(layer.Hit(point));
+            editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(cover, layer.Hit(point));
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
+    public Task ReleasingShiftDoesNotCopyAnOpenPin() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        int copies = 0;
+        var pins = new PinWindows
+        {
+            CopyImage = (_, _) => { copies++; return Task.CompletedTask; },
+            Output = (_, _) => throw new InvalidOperationException()
+        };
+        try
+        {
+            var pin = pins.Add(new Whiteboard(128, 96, false).Create(), NativeDesktop.CursorPosition());
+            Assert.True(pin.Activate());
+            pin.Focus();
+            Assert.Same(pin, Window.GetWindow(Target));
+            ReleaseShift(Key.C, ModifierKeys.Control);
+            Assert.Equal(0, copies);
+            RepeatThenRelease(Key.C, ModifierKeys.Control);
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Equal(0, copies);
+            Press(Key.C, ModifierKeys.Control);
+            StaThread.Until(() => copies > 0);
+            Assert.Equal(1, copies);
+        }
+        finally { pins.CloseAll(); }
+    });
+}
