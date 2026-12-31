@@ -307,7 +307,8 @@ public static class Ui
     }
     public static string CacheUnsaved => Chinese ? "暂存未同步，重启后已删除的图片可能再次出现。检查目录后关闭最近图片即可重试。" :
         "Cache not synced. Deleted images may return on restart. Check the folder and close Recent images to retry.";
-    public static string AutoHistoryFailure => Chinese ? "加密暂存读写失败，请检查最近图片中的目录。更改可能未保存。" : "Encrypted cache unavailable. Check the folder in Recent images. Changes may not be saved.";
+    public static string AutoHistoryFailure => Chinese ? "加密暂存未加载，旧图可能仍在磁盘上。请先另存需要的图片，检查原暂存目录后重启 Pinora 重试。" :
+        "Cache not loaded. Earlier images may still be on disk. Save any images you need, check the original folder and restart Pinora to retry.";
     public static string HistoryStorage => Chinese ? "自动暂存、加密快照与旧版导入" : "Automatic history, snapshots and import";
     public static string WholeHistorySnapshot => Chinese ? "保存快照包含完整列表，筛选不影响保存范围。" : "Snapshots include the entire list, regardless of filters.";
     public static string StarredOnly => Chinese ? "仅星标" : "Starred only";

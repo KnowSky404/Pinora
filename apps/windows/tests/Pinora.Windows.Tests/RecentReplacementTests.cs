@@ -145,6 +145,12 @@ public sealed class RecentReplacementTests
                     request();
                     string prompt = Assert.Single(prompts);
                     Assert.Contains(pending ? Ui.CacheUnsaved : Ui.AutoHistoryFailure, prompt);
+                    if (!pending)
+                    {
+                        Assert.Contains(Ui.Chinese ? "磁盘" : "disk", prompt);
+                        Assert.Contains(Ui.Chinese ? "原暂存目录" : "original folder", prompt);
+                        Assert.Contains(Ui.Chinese ? "重启 Pinora" : "restart Pinora", prompt);
+                    }
                     Assert.DoesNotContain(Ui.Chinese ? "自动暂存也会同步更新" : "The automatic cache will also be updated", prompt);
                     Assert.Contains(Ui.Chinese ? "已保存的文件、手动快照、贴图和剪贴板不受影响" :
                         "Saved files, manual snapshots, pins and the clipboard are unaffected", prompt);

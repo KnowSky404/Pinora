@@ -176,9 +176,11 @@ public sealed class ToolbarVisualTests
 
                 CheckSelection();
                 gallery.EntryName.Text = "Draft";
+                Assert.True(gallery.EntryName.Focus());
                 gallery.HeaderScroll.ScrollToBottom();
                 CheckSelection();
                 Assert.True(gallery.HeaderScroll.VerticalOffset > 0);
+                Assert.Same(gallery.EntryName, Keyboard.FocusedElement);
                 Assert.Equal("Draft", gallery.EntryName.Text);
                 gallery.List.SelectAll();
                 Assert.Equal(2, gallery.List.SelectedItems.Count);
@@ -190,6 +192,12 @@ public sealed class ToolbarVisualTests
                 gallery.UpdateLayout();
                 Assert.True(gallery.ResetEmpty.IsVisible);
                 Assert.Contains(Pinora.App.Ui.Chinese ? "暂存目录" : "cache folder", gallery.EmptyHint.Text);
+                Assert.False(gallery.StorageState.IsVisible);
+                SaveBitmap(GalleryFrame(gallery.Panel, 1.25), $"history-empty-{(pending ? "pending" : "failed")}-{language}-540", dark);
+                var host = Assert.IsType<Grid>(gallery.EmptyState.Parent);
+                var reset = gallery.ResetEmpty.TranslatePoint(default, host);
+                Assert.InRange(reset.Y, 0, host.ActualHeight - gallery.ResetEmpty.ActualHeight + 1);
+                Assert.True(gallery.Empty.TranslatePoint(default, host).Y >= -1);
                 gallery.ResetEmpty.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 CheckSelection();
                 gallery.ToggleAuto.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -197,6 +205,9 @@ public sealed class ToolbarVisualTests
                 gallery.UpdateLayout();
                 Assert.False(cache.PendingSave || cache.Failed || cache.Enabled);
                 Assert.True(gallery.StorageNotice.IsVisible);
+                Assert.True(gallery.Status.IsVisible);
+                Assert.Equal(pending ? Pinora.App.Ui.Done : Pinora.App.Ui.Chinese ? "旧暂存文件可能仍在原目录。" :
+                    "The previous cache may remain in its old folder.", gallery.Status.Text);
                 Assert.DoesNotContain(Labels(gallery.Panel), label => label.IsVisible && label.Text == expected);
                 Assert.Equal(2, history.Entries.Count);
             }

@@ -170,7 +170,7 @@ internal partial class RecentWindow : Window
         string hint = selection.Length == 0 ? "" : "\n" + selection;
         if (automatic?.Failed == true)
             return (Ui.Chinese ? "自动暂存不可用" : "Automatic history unavailable",
-                (Ui.Chinese ? "请检查暂存目录。之前的图片可能仍在磁盘上。" : "Check the cache folder. Earlier images may still be on disk.") + hint);
+                (Ui.Chinese ? "旧图可能仍在磁盘上。请检查原暂存目录。" : "Old images may remain on disk. Check the original cache folder.") + hint);
         if (automatic?.PendingSave == true)
             return (Ui.Chinese ? "自动暂存尚未同步" : "Automatic history not synced",
                 (Ui.Chinese ? "请检查暂存目录，然后关闭此窗口重试。" : "Check the cache folder, then close this window to retry.") + hint);
@@ -259,7 +259,11 @@ internal partial class RecentWindow : Window
                 automatic.EnableOrMove(folder, items, limit, lifetime.Token));
             Status.Text = cleaned ? Ui.Done : (Ui.Chinese ? "旧暂存文件可能仍在原目录。" : "The previous cache may remain in its old folder.");
         }
-        catch (Exception) { Status.Text = Ui.AutoHistoryFailure; }
+        catch (Exception)
+        {
+            Status.Text = Ui.Chinese ? "无法更改暂存设置。请检查目录和访问权限后重试。" :
+                "Could not change cache settings. Check the folder and permissions, then try again.";
+        }
         finally
         {
             changingStorage = false;
@@ -435,7 +439,7 @@ internal partial class RecentWindow : Window
     private bool ConfirmRemoval(string prompt)
     {
         if (automatic?.Failed == true)
-            prompt += "\n" + Ui.AutoHistoryFailure + (Ui.Chinese ? "之前的图片可能仍在磁盘上。" : " Earlier images may still be on disk.");
+            prompt += "\n" + Ui.AutoHistoryFailure;
         else if (automatic?.PendingSave == true)
             prompt += "\n" + Ui.CacheUnsaved;
         else if (automatic?.Enabled == true)
