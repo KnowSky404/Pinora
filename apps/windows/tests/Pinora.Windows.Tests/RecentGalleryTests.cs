@@ -143,9 +143,10 @@ public sealed class RecentGalleryTests
             Assert.True(history.Entries[0].Starred);
             Assert.True(history.Entries[1].Starred);
             Assert.False(history.Entries[2].Starred);
-            Assert.Single(gallery.List.SelectedItems);
-            Assert.True(gallery.Edit.IsVisible);
-            Assert.Equal(Ui.Pin, gallery.Pin.Content);
+            Assert.Equal(2, gallery.List.SelectedItems.Count);
+            Assert.False(gallery.Edit.IsVisible);
+            Assert.Contains("2", Assert.IsType<string>(gallery.Pin.Content));
+            Assert.Contains(Ui.Chinese ? "取消星标" : "Unstar", AutomationProperties.GetName(gallery.Star));
         }
         finally { gallery.Close(); }
     });
