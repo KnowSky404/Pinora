@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.App.Presentation;
 using Pinora.Core;
+using Pinora.Platform.Windows;
 using Xunit;
 
 namespace Pinora.Windows.Tests;
@@ -13,6 +14,54 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class ToolbarVisualTests
 {
+    [Theory]
+    [InlineData("zh-CN", 870, false)]
+    [InlineData("en-US", 470, true)]
+    public Task WindowAndSelectionGuidanceRenderInTheOverlay(string language, int width, bool edit) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var area = new PixelRect(work.X, work.Y, width, 340);
+        var box = new PixelRect(work.X + 36, work.Y + 60, width - 72, 160);
+        // A synthetic light-to-dark ramp exercises both sides of the frame without reading the desktop.
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+            dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(234, 246, 245), Color.FromRgb(55, 81, 108), 18),
+                null, new Rect(0, 0, area.Width, area.Height));
+        var image = new RenderTargetBitmap(area.Width, area.Height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
+        image.Freeze();
+        var overlay = new OverlayWindow(area, image, preferences: new() { EditOnDone = edit, SmartWindowSelection = true });
+        try
+        {
+            overlay.ShowOnDisplay();
+            var content = Assert.IsType<Grid>(overlay.Content);
+            var surface = content.Children.OfType<SelectionSurface>().Single();
+            var dpi = VisualTreeHelper.GetDpi(surface);
+            overlay.PreviewWindow(box);
+            overlay.UpdateLayout();
+            string preview = surface.LabelText(dpi);
+            var dimensions = $"{box.Width} × {box.Height} px";
+            Assert.StartsWith(dimensions, preview);
+            if (content.ActualWidth >= 410)
+                Assert.Contains(edit ? "select window" : "选窗口", preview);
+            SaveSample(content, $"window-hint-{width}", false, 1.25);
+            overlay.ShowActions(box);
+            overlay.UpdateLayout();
+            string selected = surface.LabelText(dpi);
+            Assert.StartsWith(dimensions, selected);
+            if (content.ActualWidth >= 410)
+            {
+                Assert.NotEqual(preview, selected);
+                Assert.Contains(edit ? "Enter to annotate" : "Enter 复制", selected);
+            }
+            else Assert.DoesNotContain(edit ? "select window" : "选窗口", selected);
+            Assert.InRange(surface.LabelBounds(dpi).Right, 0, content.ActualWidth);
+            SaveSample(content, $"selection-hint-{width}", false, 1.25);
+        }
+        finally { overlay.Close(); }
+    });
+
     [Theory]
     [InlineData("zh-CN", 780, false)]
     [InlineData("en-US", 540, true)]
