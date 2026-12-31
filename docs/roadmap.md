@@ -33,6 +33,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [绘图颜色输入框的 Esc 键 P1–P4](../specs/features/windows-ink-escape.md) 在绘图色值输入框按 Esc 后回到原画布，保留遮盖、输入和折线。
+
 - Alpha.10 [导出输入框的 Esc 键 E1–E4](../specs/features/windows-export-escape.md) 在导出输入框按 Esc 时保留已有遮盖、折线和输入，回到画布后可继续编辑。
 
 - Alpha.10 同步 [RC.3 重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md)，保留正在编辑的草稿和效果确认，复查多屏轮选与长按输出。
