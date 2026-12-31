@@ -44,6 +44,7 @@
 - Alpha.10 [历史回放的键盘提示 K1–K4](../specs/features/windows-replay-accessibility.md) 覆盖 11 个图标的键盘聚焦、辅助信息和已知冲突。
 
 - Alpha.10 [最近图片空状态与存储提示 V1–V4](../specs/features/windows-recent-empty-state.md) 用双语空状态说明如何看到下一张图片，区分关闭窗口和停用记录，优先提示自动暂存异常。
+- Alpha.10 [自动暂存警示与清理确认 Q1–Q4](../specs/features/windows-cache-warning.md) 让已选图片旁的暂存警示持续可见，清理前说明写入挂起或旧文件残留的风险。
 
 - Alpha.10 同步 [RC.5 先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)，检查跨窗口长按、贴图原文和图库移除。
 
