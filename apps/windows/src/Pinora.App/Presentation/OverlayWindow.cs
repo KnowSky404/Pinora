@@ -224,6 +224,15 @@ internal sealed partial class OverlayWindow : Window
                 Keyboard.FocusedElement == DefaultTarget)
                 hint = selectionHint;
         }
+        SetGuidance(hint);
+    }
+
+    private void SetGuidance(string? hint)
+    {
+        // Expose the current action, never the dimensions or any captured content.
+        // A tight viewport may show only the size. The shortcut remains available.
+        if (AutomationProperties.GetHelpText(this) != (hint ?? ""))
+            AutomationProperties.SetHelpText(this, hint ?? "");
         surface.SetGuidance(hint);
     }
 
@@ -238,7 +247,7 @@ internal sealed partial class OverlayWindow : Window
         region = selection;
         surface.Update(selection);
         if (actions.IsVisible) RefreshGuidance();
-        else surface.SetGuidance(null);
+        else SetGuidance(null);
     }
 
     public int GripPixels => (int)Math.Ceiling(6 * VisualTreeHelper.GetDpi(this).DpiScaleX);
@@ -250,7 +259,7 @@ internal sealed partial class OverlayWindow : Window
         if (note.Text != sessionNote) ShowNote(sessionNote);
         CloseCaptureMenus();
         surface.ReserveToolbar(default);
-        surface.SetGuidance(null);
+        SetGuidance(null);
     }
 
     public void Probe(CapturedFrame frame, PixelPoint point, SampleFormat format, Action<string>? copy)

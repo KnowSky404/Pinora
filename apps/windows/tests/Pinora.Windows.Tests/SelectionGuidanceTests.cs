@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -64,8 +65,11 @@ public sealed class SelectionGuidanceTests
         string hover = Ui.Chinese ? "单击选窗口 · 拖动框选" : "Click to select window · Drag for a region";
         Assert.StartsWith(size, Label(overlay));
         Assert.EndsWith(hover, Label(overlay));
+        var peer = Assert.IsAssignableFrom<WindowAutomationPeer>(UIElementAutomationPeer.CreatePeerForElement(overlay));
+        Assert.Equal(hover, peer.GetHelpText());
         session.Press(overlay, false);
         Assert.DoesNotContain(hover, Label(overlay));
+        Assert.Empty(peer.GetHelpText());
         Release(overlay);
         Pump(overlay);
         string hint = edit
@@ -74,6 +78,7 @@ public sealed class SelectionGuidanceTests
         string selected = Label(overlay);
         Assert.StartsWith(size, selected);
         Assert.EndsWith(hint, selected);
+        Assert.Equal(hint, peer.GetHelpText());
         var initial = Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
         var toolbar = ((Grid)overlay.Content).Children.OfType<Canvas>()
             .SelectMany(panel => panel.Children.OfType<Border>()).Single();
@@ -95,11 +100,13 @@ public sealed class SelectionGuidanceTests
         Pump(overlay);
         Assert.True(overlay.MoreMenu.IsOpen);
         Assert.Equal(size, Label(overlay));
+        Assert.Empty(peer.GetHelpText());
         overlay.CaptureEscape(false);
         Pump(overlay);
         Assert.Equal(size, Label(overlay));
         Assert.True(initial.Focus());
         Assert.Equal(selected, Label(overlay));
+        Assert.Equal(hint, peer.GetHelpText());
         Press(overlay, Key.G);
         Assert.True(overlay.EditingSize);
         Assert.Equal(size, Label(overlay));
