@@ -16,6 +16,7 @@ internal enum CaptureAction { Copy, Save, Pin, Edit, Ocr, Scan, Scroll, QuickSav
 internal sealed partial class OverlayWindow : Window
 {
     private readonly SelectionSurface surface;
+    private readonly CommandKeyState commandKeys;
     private readonly Canvas actions = new() { Visibility = Visibility.Collapsed };
     private readonly Border toolbar;
     private readonly Button defaultButton;
@@ -45,9 +46,11 @@ internal sealed partial class OverlayWindow : Window
     public bool EditingSize => fields.Visibility == Visibility.Visible;
 
     public OverlayWindow(PixelRect display, BitmapSource image, SelectionMemory? memory = null,
-        CapturePreferences? preferences = null)
+        CapturePreferences? preferences = null, CommandKeyState? commandKeys = null)
     {
         preferences ??= new();
+        this.commandKeys = commandKeys ?? new();
+        this.commandKeys.Attach(this);
         toolbarPreferences = preferences.EffectiveToolbar;
         loupeSettings = preferences.Loupe;
         loupe = new(() => new PixelLoupe(loupeSettings));
@@ -308,7 +311,8 @@ internal sealed partial class OverlayWindow : Window
         if (EditingSize && e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         var key = ShortcutKeys.EventKey(e);
         var modifiers = Keyboard.Modifiers;
-        if ((e.IsRepeat || modifiers != ModifierKeys.None) && key is Key.Enter or Key.Space ||
+        bool repeat = EditingSize ? e.IsRepeat : commandKeys.IsRepeat(e);
+        if ((repeat || modifiers != ModifierKeys.None) && key is Key.Enter or Key.Space ||
             e.IsRepeat && (key == Key.G || EditingSize && key == Key.Escape))
         {
             e.Handled = true;
@@ -391,7 +395,7 @@ internal sealed partial class OverlayWindow : Window
         if (action.HasValue && (key != Key.Enter || Keyboard.FocusedElement == DefaultTarget))
         {
             e.Handled = true;
-            if (!e.IsRepeat)
+            if (!repeat)
                 Confirmed?.Invoke(action.Value);
         }
     }
