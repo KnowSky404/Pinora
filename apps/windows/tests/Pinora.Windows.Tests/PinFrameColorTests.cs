@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -128,11 +129,14 @@ public sealed class PinFrameColorTests
             Assert.Equal(Ui.PinoraWorkingDialog, pin.Title);
             Assert.True(Press(pin, change));
             Assert.Equal(Ui.PinoraWorkingDialog, pin.Title);
+            var peer = Assert.IsAssignableFrom<WindowAutomationPeer>(UIElementAutomationPeer.CreatePeerForElement(pin));
+            Assert.Equal(Ui.PinoraWorkingDialog, peer.GetName());
             Assert.True(Press(pin, Key.F2));
             Assert.Empty(writes);
             pending.SetResult();
             StaThread.Until(() => pin.Title != Ui.PinoraWorkingDialog);
             Assert.Contains(change == Key.L ? Ui.Locked : 1d.ToString("P0"), pin.Title);
+            Assert.Equal(pin.Title, peer.GetName());
             Assert.Empty(writes);
             Assert.True(Press(pin, Key.F2));
             Assert.Equal("#FFFFFF", Assert.Single(writes));
@@ -142,6 +146,30 @@ public sealed class PinFrameColorTests
             pending.TrySetResult();
             pins.CloseAll();
         }
+    });
+
+    [Fact]
+    public Task InlineEditorKeepsItsPinNameLiveButOwnsOutputUntilClosed() => StaThread.Run(() =>
+    {
+        int outputs = 0;
+        var pins = new PinWindows { Output = (_, _) => outputs++ };
+        try
+        {
+            var pin = pins.Add(new Whiteboard(240, 160, false).Create(), NativeDesktop.CursorPosition());
+            pin.EditPin();
+            var editor = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
+            pin.ToggleLock(notify: false);
+            var peer = Assert.IsAssignableFrom<WindowAutomationPeer>(UIElementAutomationPeer.CreatePeerForElement(pin));
+            Assert.Contains(Ui.Locked, pin.Title);
+            Assert.Equal(pin.Title, peer.GetName());
+            pin.Send(CaptureAction.Save);
+            Assert.Equal(0, outputs);
+            editor.Close();
+            Assert.Contains(Ui.Locked, peer.GetName());
+            pin.Send(CaptureAction.Save);
+            Assert.Equal(1, outputs);
+        }
+        finally { pins.CloseAll(); }
     });
 
     [Fact]
