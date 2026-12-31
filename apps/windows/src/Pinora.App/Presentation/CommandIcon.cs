@@ -56,16 +56,18 @@ internal static class CommandIcon
     }
 
     internal static MenuItem ActionItem(System.Windows.Controls.Primitives.ButtonBase button, string id,
-        string title, string prefix)
+        string prefix, string? header = null)
     {
+        header ??= ToolbarLabels.Command(id);
         var item = new MenuItem
         {
             Icon = ToolbarRegistry.Get(id).IsDrawing ? DrawingSymbol(id) : Symbol(((TextBlock)button.Content).Text),
-            Header = ToolbarLabels.Command(id), MinHeight = 32, IsEnabled = button.IsEnabled,
+            Header = header, MinHeight = 32, IsEnabled = button.IsEnabled,
             InputGestureText = AutomationProperties.GetAcceleratorKey(button),
             IsChecked = button is RadioButton { IsChecked: true }
         };
-        DescribeAction(item, prefix + title, prefix + AutomationProperties.GetHelpText(button));
+        // Keep the accessible name aligned with the visible command. Help retains aliases and limitations.
+        DescribeAction(item, prefix + header, prefix + AutomationProperties.GetHelpText(button));
         AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "MenuItem");
         AutomationProperties.SetAcceleratorKey(item, item.InputGestureText);
         return item;

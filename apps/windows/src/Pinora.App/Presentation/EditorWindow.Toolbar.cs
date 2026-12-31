@@ -211,8 +211,8 @@ public partial class EditorWindow
             {
                 var button = toolbarActions[id];
                 string prefix = compactToolbar ? ToolbarLabels.Group(group.Id) + " · " : "";
-                var item = CommandIcon.ActionItem(button, id, AutomationProperties.GetName(button), prefix);
-                if (id == "pin" && applyToPin) item.Header = Ui.Chinese ? "应用到当前贴图" : "Apply to pin";
+                var label = id == "pin" && applyToPin ? (Ui.Chinese ? "应用到当前贴图" : "Apply to pin") : null;
+                var item = CommandIcon.ActionItem(button, id, prefix, label);
                 item.Click += (_, _) =>
                 {
                     if (!Workspace.IsEnabled || !button.IsEnabled) return;

@@ -77,7 +77,8 @@ public sealed class ToolbarShortcutTests
             CheckItem(overlay.MoreMenu, "CaptureUpload", "");
             var enabled = CheckItem(overlay.MoreMenu, "CaptureHistory", "Page Up");
             Assert.True(enabled.IsEnabled);
-            Assert.Contains(Ui.CaptureReplayHistory, AutomationProperties.GetName(enabled));
+            Assert.Contains(Ui.CaptureReplayHistory, AutomationProperties.GetHelpText(enabled));
+            ToolbarVisualTests.SaveMenuSample(overlay.MoreMenu, $"capture-more-{locale}");
             Assert.Empty(actions);
         }
         finally { overlay.Close(); }
@@ -112,7 +113,7 @@ public sealed class ToolbarShortcutTests
             Assert.Equal(!pin, editor.ExportButton.IsEnabled);
             Open(bar, "AnnotationGroup-drawing", editor.AnnotationMenu);
             var select = CheckItem(editor.AnnotationMenu, "AnnotationToolSelect", "V");
-            Assert.Equal(Ui.Select, AutomationProperties.GetName(select));
+            Assert.Equal(Ui.Select, AutomationProperties.GetHelpText(select));
             CheckItem(editor.AnnotationMenu, "AnnotationAction-annotate", "");
             CheckItem(editor.AnnotationMenu, "AnnotationToolPolyline", "");
             Open(bar, "AnnotationGroup-file", editor.AnnotationMenu);
@@ -122,6 +123,8 @@ public sealed class ToolbarShortcutTests
             if (!pin) ToolbarVisualTests.SaveMenuSample(editor.AnnotationMenu, $"editor-file-{locale}");
             editor.AnnotationMenu.IsOpen = false;
             Pump();
+            host.Width = 290;
+            host.UpdateLayout();
             editor.FitToolbar(210);
             host.UpdateLayout();
             if (pin) CheckKey(ButtonById(bar, "AnnotationApplyToPin"), "Ctrl+T");
@@ -135,6 +138,7 @@ public sealed class ToolbarShortcutTests
             if (pin) Assert.Equal(Ui.Chinese ? "应用到当前贴图" : "Apply to pin", apply.Header);
             foreach (string id in new[] { "ocr", "scan", "upload", "history", "size", "scroll", "options" })
                 CheckItem(editor.AnnotationMenu, "AnnotationAction-" + id, "");
+            if (!pin) ToolbarVisualTests.SaveMenuSample(editor.AnnotationMenu, $"editor-more-{locale}");
             Assert.Equal(0, outputs);
         }
         finally
@@ -156,7 +160,9 @@ public sealed class ToolbarShortcutTests
         var item = menu.Items.OfType<MenuItem>().Single(i => AutomationProperties.GetAutomationId(i) == id + "MenuItem");
         CheckKey(item, key);
         Assert.Equal(key, item.InputGestureText);
-        Assert.DoesNotContain($"({key})", Assert.IsType<string>(item.Header));
+        var header = Assert.IsType<string>(item.Header);
+        Assert.DoesNotContain($"({key})", header);
+        Assert.EndsWith(header, AutomationProperties.GetName(item));
         return item;
     }
 

@@ -182,9 +182,8 @@ internal sealed partial class OverlayWindow
         foreach (string id in group.Children)
         {
             var button = captureActions[id];
-            string title = button == size ? Ui.ExactPositionAndDimensionsG : AutomationProperties.GetName(button);
             string prefix = compactBar ? ToolbarLabels.Group(group.Id) + " · " : "";
-            var item = CommandIcon.ActionItem(button, id, title, prefix);
+            var item = CommandIcon.ActionItem(button, id, prefix);
             item.Click += (_, _) =>
             {
                 if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
