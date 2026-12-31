@@ -112,7 +112,7 @@ internal static class TransferSummary
         if (valid)
             return Ui.Chinese ? $"发送全部文字 · {count} 字节。服务可能保留文字，不发送图片。"
                 : $"All text · {count} bytes. The service may retain the text. No image is sent.";
-        if (bytes > ModelClient.TranslationByteLimit)
+        if (bytes > ModelClient.TranslationByteLimit && !string.IsNullOrWhiteSpace(text))
             return Ui.Chinese ? $"原文超出上限 · {count} 字节（UTF-8）。请缩短原文或分段翻译。"
                 : $"Source text too long · {count} bytes (UTF-8). Shorten the text or translate it in parts.";
         return Ui.Chinese ? $"原文为空或只有空白字符 · {count} 字节。请输入要翻译的文字。"

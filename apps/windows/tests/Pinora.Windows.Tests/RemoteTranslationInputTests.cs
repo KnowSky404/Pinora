@@ -33,6 +33,9 @@ public sealed class RemoteTranslationInputTests
             CheckBlocked("", 0, empty);
             window.Input.Text = "\t\u3000";
             CheckBlocked("\t\u3000", 4, empty);
+            string longBlank = new(' ', 32769);
+            window.Input.Text = longBlank;
+            CheckBlocked(longBlank, 32769, empty);
             window.Input.Text = Boundary + "x";
             CheckBlocked(Boundary + "x", 32769, Ui.Chinese ? "分段翻译" : "translate it in parts");
 
