@@ -322,7 +322,9 @@ public static class Ui
     public static string PinoraRecentImages => ProductName + (Chinese ? " · 最近图片" : " · Recent images");
     public static string RememberOutputsUntilExit => Chinese ? "退出前记住输出图片" : "Remember outputs until exit";
     public static string MaximumImages => Chinese ? "最多保留" : "Maximum images";
-    public static string KeepsTheImageSentToCopy => Chinese ? "复制、保存或贴图时将图片保留在内存中。关闭会清空列表，调低上限会移除较早的图片。文件、窗口和剪贴板不受影响。" : "Keeps the image sent to Copy, Save or Pin in memory. Turning off clears this list. Lower limits discard older images. Files, windows and clipboard are unaffected.";
+    public static string KeepsTheImageSentToCopy => Chinese
+        ? "勾选后，成功复制、保存或贴图的图片会保留在内存中。取消勾选会清空列表。关闭此窗口不会清空列表。调低上限会移除较早的图片。文件、贴图和剪贴板不受影响。"
+        : "When checked, copied, saved and pinned images stay in memory. Unchecking clears the list. Closing this window keeps it. Lowering the limit removes older images. Files, pins and the clipboard are unaffected.";
     public static string SaveEncryptedSnapshotDialog => Chinese ? "保存加密快照…" : "Save encrypted snapshot…";
     public static string RestoreSnapshotDialog => Chinese ? "恢复快照…" : "Restore snapshot…";
     public static string ImportLegacyDialog => Chinese ? "导入旧版…" : "Import legacy…";
@@ -519,6 +521,11 @@ public static class Ui
     public static string InvertLabel => Chinese ? " · 反色" : " · Invert";
     public static string HistoryIsOff => Chinese ? "历史记录已关闭。" : "History is off.";
     public static string NoRecentOutputsYet => Chinese ? "暂无最近图片。" : "No recent outputs yet.";
+    internal static string EnableHistoryHint => Chinese
+        ? $"如需记录之后的截图，请勾选上方“{RememberOutputsUntilExit}”。"
+        : $"To keep future captures, check “{RememberOutputsUntilExit}” above.";
+    internal static string RecentOutputHint => Chinese ? "复制、保存或贴图成功后，图片会显示在这里。"
+        : "Images appear here after you copy, save or pin them.";
     public static string Capture => Chinese ? "截图" : "Capture";
     public static string Output => Chinese ? "输出" : "Output";
     public static string System => Chinese ? "系统" : "System";
