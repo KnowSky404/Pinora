@@ -145,7 +145,8 @@ public static class Ui
     public static string CopySelectedImageC => Chinese ? "复制选区 (C / Ctrl+C)" : "Copy selected image (C / Ctrl+C)";
     public static string AnnotateEnter => Chinese ? "标注选区 (E / Enter)" : "Annotate selection (E / Enter)";
     public static string CaptureMoreActions => Chinese ? "更多截图操作" : "More capture actions";
-    public static string CaptureReplayHistory => Chinese ? "回放历史截图 (Page Up)" : "Replay recent images (Page Up)";
+    internal static string ReplayRecentImages => Chinese ? "回放历史截图" : "Replay recent images";
+    public static string CaptureReplayHistory => $"{ReplayRecentImages} (Page Up)";
     public static string Edit => Chinese ? "编辑" : "Edit";
     public static string AnnotateE => Chinese ? "编辑标注 (E)" : "Annotate (E)";
     public static string Save => Chinese ? "保存" : "Save";
@@ -526,7 +527,8 @@ public static class Ui
     public static string Mosaic => Chinese ? "马赛克" : "Mosaic";
     public static string Blur => Chinese ? "模糊" : "Blur";
     public static string Magnify => Chinese ? "放大" : "Magnify";
-    public static string Select => Chinese ? "选择标注 (V)" : "Select annotation (V)";
+    internal static string SelectAnnotation => Chinese ? "选择标注" : "Select annotation";
+    public static string Select => $"{SelectAnnotation} (V)";
     public static string PickMark => Chinese ? "单击选择，拖动移动，双击改字。画布上按空格轮选文字和编号。"
         : "Click to select, drag to move, double-click to edit text. On the canvas, Space cycles through text and steps.";
     public static string EditMark => Chinese ? "空格轮选文字和编号，方向键微调，Ctrl+D 创建副本，Enter 应用，Esc 取消选择，Delete 删除。"

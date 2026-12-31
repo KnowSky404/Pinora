@@ -62,10 +62,12 @@ internal static class CommandIcon
         {
             Icon = ToolbarRegistry.Get(id).IsDrawing ? DrawingSymbol(id) : Symbol(((TextBlock)button.Content).Text),
             Header = ToolbarLabels.Command(id), MinHeight = 32, IsEnabled = button.IsEnabled,
+            InputGestureText = AutomationProperties.GetAcceleratorKey(button),
             IsChecked = button is RadioButton { IsChecked: true }
         };
         DescribeAction(item, prefix + title, prefix + AutomationProperties.GetHelpText(button));
         AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "MenuItem");
+        AutomationProperties.SetAcceleratorKey(item, item.InputGestureText);
         return item;
     }
 

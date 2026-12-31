@@ -1,0 +1,176 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Pinora.App;
+using Pinora.App.Presentation;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class ToolbarShortcutTests
+{
+    [Theory]
+    [InlineData("zh-CN", true)]
+    [InlineData("en-US", false)]
+    public Task CaptureKeysFollowTheActionAcrossGroupsAndOverflow(string locale, bool editOnEnter) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var area = new PixelRect(work.X, work.Y, 900, 420);
+        var overlay = new OverlayWindow(area, new Whiteboard(area.Width, area.Height, false).Create(),
+            preferences: new() { EditOnDone = editOnEnter, Loupe = new(Disabled: editOnEnter) });
+        var actions = new List<CaptureAction>();
+        overlay.Confirmed += actions.Add;
+        try
+        {
+            overlay.ShowOnDisplay();
+            overlay.Width = 900;
+            Pump();
+            overlay.ShowActions(area);
+            Pump();
+            var bar = Assert.Single(FindToolbars(overlay));
+            var copy = ButtonById(bar, "CaptureCopy");
+            CheckKey(copy, "C");
+            Assert.Equal(editOnEnter ? Ui.CopySelectedImageC : Ui.CopySelectedImageEnter, AutomationProperties.GetName(copy));
+            CheckKey(ButtonById(bar, "CaptureCancel"), "Esc");
+            CheckKey(ButtonById(bar, "CaptureToolsToggle"), "E");
+            CheckKey(ButtonById(bar, "CapturePin"), "P");
+            CheckKey(ButtonById(bar, "CaptureUndo"), "");
+            CheckKey(ButtonById(bar, "CaptureRedo"), "");
+            CheckKey(ButtonById(bar, "CaptureMagnifier"), editOnEnter ? "" : "M");
+            Open(bar, "CaptureGroup-drawing", overlay.MoreMenu);
+            var select = CheckItem(overlay.MoreMenu, "CaptureToolSelect", "");
+            Assert.DoesNotContain("(V)", AutomationProperties.GetName(select));
+            CheckItem(overlay.MoreMenu, "CaptureAnnotate", "E");
+            Open(bar, "CaptureGroup-more", overlay.MoreMenu);
+            var history = CheckItem(overlay.MoreMenu, "CaptureHistory", "");
+            Assert.False(history.IsEnabled);
+            Assert.DoesNotContain("Page Up", AutomationProperties.GetName(history));
+            Assert.Contains(Ui.Chinese ? "暂无可用记录" : "No history available", AutomationProperties.GetHelpText(history));
+            overlay.MoreMenu.IsOpen = false;
+            overlay.EnableHistory();
+            overlay.Width = 290;
+            Pump();
+            Assert.Same(copy, ButtonById(bar, "CaptureCopy"));
+            CheckKey(copy, "C");
+            Open(bar, "CaptureMore", overlay.MoreMenu);
+            CheckItem(overlay.MoreMenu, "CaptureAnnotate", "E");
+            CheckItem(overlay.MoreMenu, "CapturePin", "P");
+            CheckItem(overlay.MoreMenu, "CaptureSave", "S");
+            CheckItem(overlay.MoreMenu, "CaptureQuickSave", "Q");
+            CheckItem(overlay.MoreMenu, "CaptureOcr", "O");
+            CheckItem(overlay.MoreMenu, "CaptureScan", "B");
+            CheckItem(overlay.MoreMenu, "CaptureScroll", "L");
+            CheckItem(overlay.MoreMenu, "CaptureSize", "G");
+            CheckItem(overlay.MoreMenu, "CaptureUpload", "");
+            var enabled = CheckItem(overlay.MoreMenu, "CaptureHistory", "Page Up");
+            Assert.True(enabled.IsEnabled);
+            Assert.Contains(Ui.CaptureReplayHistory, AutomationProperties.GetName(enabled));
+            Assert.Empty(actions);
+        }
+        finally { overlay.Close(); }
+    });
+
+    [Theory]
+    [InlineData("zh-CN", false, false)]
+    [InlineData("en-US", true, false)]
+    [InlineData("zh-CN", true, true)]
+    public Task EditorKeysDoNotInheritCaptureShortcuts(string locale, bool inline, bool pin) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+        int outputs = 0;
+        var editor = new EditorWindow(new Whiteboard(200, 140, false).Create(),
+            (_, _, _) => { outputs++; return Task.FromResult(false); });
+        var host = inline ? new Window { Content = editor.InlineTools(pin) } : editor;
+        try
+        {
+            host.Width = 900;
+            host.Show();
+            editor.FitToolbar(900);
+            host.UpdateLayout();
+            var bar = editor.Commands;
+            CheckKey(editor.CopyCommand, "Ctrl+C");
+            CheckKey(editor.PinCommand, "Ctrl+T");
+            CheckKey(editor.Undo, "Ctrl+Z");
+            CheckKey(editor.Redo, "Ctrl+Y");
+            CheckKey(editor.CancelCommand, "");
+            CheckKey(ButtonById(bar, "AnnotationAction-tools-toggle"), "E");
+            CheckKey(editor.ToolButton(MarkTool.Select), "V");
+            CheckKey(editor.ExportButton, "");
+            Assert.Equal(!pin, editor.ExportButton.IsEnabled);
+            Open(bar, "AnnotationGroup-drawing", editor.AnnotationMenu);
+            var select = CheckItem(editor.AnnotationMenu, "AnnotationToolSelect", "V");
+            Assert.Equal(Ui.Select, AutomationProperties.GetName(select));
+            CheckItem(editor.AnnotationMenu, "AnnotationAction-annotate", "");
+            CheckItem(editor.AnnotationMenu, "AnnotationToolPolyline", "");
+            editor.FitToolbar(210);
+            host.UpdateLayout();
+            if (pin) CheckKey(ButtonById(bar, "AnnotationApplyToPin"), "Ctrl+T");
+            Open(bar, "AnnotationGroup-rescue", editor.AnnotationMenu);
+            CheckItem(editor.AnnotationMenu, "AnnotationAction-undo", "Ctrl+Z");
+            CheckItem(editor.AnnotationMenu, "AnnotationAction-redo", "Ctrl+Y");
+            CheckItem(editor.AnnotationMenu, "AnnotationAction-save", "Ctrl+S");
+            CheckItem(editor.AnnotationMenu, "AnnotationAction-quick-save", "Ctrl+Shift+S");
+            CheckItem(editor.AnnotationMenu, "AnnotationToolSelect", "V");
+            var apply = CheckItem(editor.AnnotationMenu, "AnnotationAction-pin", "Ctrl+T");
+            if (pin) Assert.Equal(Ui.Chinese ? "应用到当前贴图" : "Apply to pin", apply.Header);
+            foreach (string id in new[] { "ocr", "scan", "upload", "history", "size", "scroll", "options" })
+                CheckItem(editor.AnnotationMenu, "AnnotationAction-" + id, "");
+            Assert.Equal(0, outputs);
+        }
+        finally
+        {
+            editor.Close();
+            if (host != editor) host.Close();
+        }
+    });
+
+    private static void CheckKey(UIElement control, string key)
+    {
+        Assert.Equal(key, AutomationProperties.GetAcceleratorKey(control));
+        var peer = Assert.IsAssignableFrom<AutomationPeer>(UIElementAutomationPeer.CreatePeerForElement(control));
+        Assert.Equal(key, peer.GetAcceleratorKey());
+    }
+
+    private static MenuItem CheckItem(ContextMenu menu, string id, string key)
+    {
+        var item = menu.Items.OfType<MenuItem>().Single(i => AutomationProperties.GetAutomationId(i) == id + "MenuItem");
+        CheckKey(item, key);
+        Assert.Equal(key, item.InputGestureText);
+        Assert.DoesNotContain($"({key})", Assert.IsType<string>(item.Header));
+        return item;
+    }
+
+    private static void Open(ToolbarStrip bar, string id, ContextMenu menu)
+    {
+        menu.IsOpen = false;
+        Pump();
+        var button = ButtonById(bar, id);
+        CheckKey(button, "");
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        Assert.True(menu.IsOpen);
+    }
+
+    private static Button ButtonById(ToolbarStrip bar, string id) =>
+        bar.Children.OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == id);
+
+    private static IEnumerable<ToolbarStrip> FindToolbars(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is ToolbarStrip bar) yield return bar;
+            else foreach (var nested in FindToolbars(child)) yield return nested;
+        }
+    }
+
+    private static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+}
