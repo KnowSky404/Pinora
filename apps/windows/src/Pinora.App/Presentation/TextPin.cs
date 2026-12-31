@@ -2,7 +2,9 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.App.Workflows;
@@ -12,12 +14,14 @@ namespace Pinora.App.Presentation;
 
 internal static class TextPin
 {
+    private const int CardWidth = 160, CardHeight = 100;
+
     public static ImportedImage Create(string source, long budget)
     {
         var text = PinContent.DisplayText(source);
         var color = PinContent.Color(text);
         FormattedText? layout = null;
-        int width = 160, height = 100;
+        int width = CardWidth, height = CardHeight;
         Brush brush = Brushes.White;
         if (color is { } rgb)
             brush = new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B));
@@ -45,37 +49,77 @@ internal static class TextPin
         return new(bitmap, Text: source, Color: color);
     }
 
-    public static void EditCard(PinWindow owner, PixelColor current, Action<ImportedImage> apply)
+    // Reopening retains the flattened source but not its editable layer. Check the
+    // entire card, including marks outside a thumbnail, before replacing its pixels.
+    internal static bool IsSolidCard(BitmapSource source, PixelColor color)
     {
-        var input = new TextBox { Text = current.Format(SampleFormat.Hex), Padding = new Thickness(5) };
+        if (source.PixelWidth != CardWidth || source.PixelHeight != CardHeight ||
+            (source.Format != PixelFormats.Pbgra32 && source.Format != PixelFormats.Bgra32))
+            return false;
+
+        var pixels = new byte[CardWidth * CardHeight * 4];
+        source.CopyPixels(pixels, CardWidth * 4, 0);
+        for (int i = 0; i < pixels.Length; i += 4)
+            if (pixels[i] != color.B || pixels[i + 1] != color.G || pixels[i + 2] != color.R || pixels[i + 3] != 255)
+                return false;
+        return true;
+    }
+
+    public static void EditCard(PinWindow owner, PixelColor current, bool protect, Action<ImportedImage> apply)
+    {
+        var input = new TextBox { Text = current.Format(SampleFormat.Hex), Padding = new Thickness(5), MaxLength = 60 };
         var output = new TextBlock { Margin = new Thickness(0, 8, 0, 8) };
-        var save = new Button { Content = Ui.Apply, IsDefault = true };
+        string warning = Ui.Chinese
+            ? "确认替换为纯色色卡。这会永久删除当前图像上的所有标注，无法撤销。"
+            : "Replace with a solid color and permanently delete all annotations on this image. This cannot be undone.";
+        var confirm = new CheckBox
+        {
+            Content = new TextBlock { Text = warning, TextWrapping = TextWrapping.Wrap },
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        AutomationProperties.SetName(confirm, warning);
+        var save = new Button { Content = Ui.Apply };
+        var cancel = new Button { Content = Ui.Cancel, IsCancel = true, Margin = new Thickness(0, 6, 0, 0) };
         var dialog = new Window
         {
             Title = Ui.PinoraEditColor, Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Width = 320, SizeToContent = SizeToContent.Height,
-            Content = new StackPanel { Margin = new Thickness(16), Children = { input, output, save } }
+            Content = new StackPanel { Margin = new Thickness(16), Children = { input, output, confirm, save, cancel } }
         };
+
+        bool NeedsConfirmation(PixelColor rgb) => protect && rgb != current;
+        bool CanApply(PixelColor rgb) => !NeedsConfirmation(rgb) || confirm.IsChecked == true;
         void Preview()
         {
-            save.IsEnabled = PinContent.Color(input.Text) != null;
+            var value = PinContent.Color(input.Text);
+            bool replacing = value is { } next && NeedsConfirmation(next);
+            confirm.Visibility = replacing ? Visibility.Visible : Visibility.Collapsed;
+            save.IsDefault = !replacing;
+            save.IsEnabled = value is { } valid && CanApply(valid);
             output.Text = Ui.EnterRGBRRGGBBOrRgbR;
-            if (PinContent.Color(input.Text) is not { } rgb)
-                return;
+            if (value is not { } rgb) return;
             output.Text = "";
             foreach (var format in Enum.GetValues<SampleFormat>())
                 output.Text += rgb.Format(format) + "\n";
         }
-        input.MaxLength = 60;
-        input.TextChanged += (_, _) => Preview();
+        input.TextChanged += (_, _) =>
+        {
+            confirm.IsChecked = false;
+            Preview();
+        };
+        confirm.Checked += (_, _) => Preview();
+        confirm.Unchecked += (_, _) => Preview();
         Preview();
         save.Click += (_, _) =>
         {
-            if (PinContent.Color(input.Text) is { } rgb)
-            {
-                apply(Create(rgb.Format(SampleFormat.Hex), 16000));
-                dialog.Close();
-            }
+            if (PinContent.Color(input.Text) is not { } rgb || !CanApply(rgb)) return;
+            if (rgb != current)
+                apply(Create(rgb.Format(SampleFormat.Hex), CardWidth * CardHeight));
+            dialog.Close();
+        };
+        dialog.PreviewKeyDown += (_, e) =>
+        {
+            if (e.IsRepeat && e.Key == Key.Enter) e.Handled = true;
         };
         dialog.ShowDialog();
     }
