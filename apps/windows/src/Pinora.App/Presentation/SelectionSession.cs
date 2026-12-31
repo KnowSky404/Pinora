@@ -204,7 +204,18 @@ internal sealed partial class SelectionSession : IDisposable
     private void Note(string text)
     {
         foreach (var overlay in windows)
-            overlay.Note(text);
+        {
+            // A warning must not replace the source of the current replay.
+            if (replay) overlay.WarnSelection(text);
+            else overlay.Note(text);
+        }
+    }
+
+    private void ShowReplayOrigin()
+    {
+        // F8 forgets the snapshot without changing the pixels already in this session.
+        string text = memory.Replay == null ? Ui.StoredDesktopRemovedFForLive : Ui.StoredDesktopFForLiveCapture;
+        foreach (var overlay in windows) overlay.Note(text);
     }
 
     private async void Snap(bool element)
@@ -253,7 +264,7 @@ internal sealed partial class SelectionSession : IDisposable
             }
             if (probing)
                 Tool(Key.None);
-            Note(Ui.StoredDesktopFForLiveCapture);
+            ShowReplayOrigin();
         }
         catch (Exception)
         {
@@ -345,7 +356,8 @@ internal sealed partial class SelectionSession : IDisposable
                 case Key.F7: Replay(); return;
                 case Key.F8:
                     memory.Forget();
-                    Note(replay ? Ui.StoredDesktopRemovedFForLive : Ui.StoredDesktopRemoved);
+                    if (replay) ShowReplayOrigin();
+                    else Note(Ui.StoredDesktopRemoved);
                     return;
             }
         }
@@ -551,6 +563,7 @@ internal sealed partial class SelectionSession : IDisposable
     {
         confirmedRegion = true;
         ActionWindow().ShowActions(selection);
+        if (replay) ShowReplayOrigin();
     }
 
     private OverlayWindow ActionWindow() =>
