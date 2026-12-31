@@ -64,9 +64,10 @@ public sealed class AnnotationDeletionTests
             // Enter on the slider must never fall through to the capture's copy command.
             if (slider) Press(Key.Enter);
             StaThread.Until(() => editor.IsEnabled);
+            Assert.DoesNotContain(outputs, output => Patch(output.Image).SequenceEqual(Patch(source)));
             Assert.Empty(outputs);
-            Assert.Same(input, Keyboard.FocusedElement);
             Assert.Same(mask, layer.Hit(point));
+            Assert.Same(input, Keyboard.FocusedElement);
             Assert.Equal(slider ? 10 : 8, editor.EditEffectSize.Value);
             Assert.Equal(!slider, editor.EditEllipse.IsChecked);
             Assert.False(layer.CanRedo);
