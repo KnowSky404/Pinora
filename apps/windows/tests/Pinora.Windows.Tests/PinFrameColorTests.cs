@@ -14,6 +14,7 @@ using Pinora.App.Workflows;
 using Pinora.Core;
 using Pinora.Platform.Windows;
 using Xunit;
+using static Pinora.Windows.Tests.CommandKeyInput;
 
 namespace Pinora.Windows.Tests;
 
@@ -110,6 +111,63 @@ public sealed class PinFrameColorTests
             pins.CloseAll();
         }
     });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task ReleasingControlWhileF2IsHeldCannotCopyColorAgain(bool busy, bool controlFirst) =>
+        StaThread.Run(() =>
+        {
+            var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var writes = new List<string>();
+            var pins = new PinWindows { CopyImage = (_, _) => pending.Task, CopyText = writes.Add };
+            try
+            {
+                var pin = pins.Add(new Whiteboard(128, 96, false).Create(), NativeDesktop.CursorPosition());
+                PlaceUnderCursor(pin);
+                Assert.True(Press(pin, Key.M));
+                var target = Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
+                if (busy)
+                {
+                    var copy = pin.ContextMenu!.Items.OfType<MenuItem>()
+                        .Single(i => Equals(i.Header, Ui.CopyDisplayedPixelsCtrlC));
+                    copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    Assert.Equal(Ui.PinoraWorkingDialog, pin.Title);
+                }
+
+                if (controlFirst) Send(target, Key.LeftCtrl, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+                Send(target, Key.F2, controlFirst ? ModifierKeys.Control : ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+                string[] expected = busy || controlFirst ? [] : ["#FFFFFF"];
+                Assert.Equal(expected, writes);
+                if (!controlFirst) Send(target, Key.LeftCtrl, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent, Key.F2);
+                Send(target, Key.LeftCtrl, ModifierKeys.None, Keyboard.PreviewKeyUpEvent, Key.F2);
+                if (busy)
+                {
+                    WithKeys(ModifierKeys.None, () =>
+                    {
+                        pending.SetResult();
+                        StaThread.Until(() => pin.Title != Ui.PinoraWorkingDialog);
+                    }, Key.F2);
+                }
+                Assert.Equal(expected, writes);
+
+                // WPF cleared its repeat flag when Ctrl came up, but F2 has never been released.
+                var held = Send(target, Key.F2, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+                Assert.False(held.IsRepeat);
+                Assert.Equal(expected, writes);
+                Send(target, Key.F2, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+                Assert.Equal(expected, writes);
+                Send(target, Key.F2, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+                Assert.Equal(expected.Append("#FFFFFF"), writes);
+                Send(target, Key.F2, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+            }
+            finally
+            {
+                pending.TrySetResult();
+                pins.CloseAll();
+            }
+        });
 
     [Theory]
     [InlineData(Key.L)]
