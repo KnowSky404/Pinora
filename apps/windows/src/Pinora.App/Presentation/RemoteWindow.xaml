@@ -60,7 +60,8 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition/>
             </Grid.RowDefinitions>
-            <TextBox x:Name="Input" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="6"/>
+            <TextBox x:Name="Input" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="6"
+                     AutomationProperties.HelpText="{Binding Text, ElementName=Notice}"/>
             <Image x:Name="Picture" Stretch="Uniform" Margin="0,6"/>
             <Label Grid.Row="1" Content="{x:Static ui:Ui.Result}" Target="{Binding ElementName=Result}"/>
             <TextBox Grid.Row="2" x:Name="Result" IsReadOnly="True" TextWrapping="Wrap" Padding="6"
