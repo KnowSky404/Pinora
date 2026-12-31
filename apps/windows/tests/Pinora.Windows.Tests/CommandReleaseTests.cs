@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -237,7 +238,7 @@ public sealed class CommandReleaseTests
             const ModifierKeys ctrl = ModifierKeys.Control;
             var expected = key == Key.C ? CaptureAction.Copy : CaptureAction.Save;
             Send(Target, key, ctrl, Keyboard.PreviewKeyDownEvent);
-            StaThread.Until(() => editor.IsEnabled);
+            WithKeys(ctrl, () => StaThread.Until(() => editor.IsEnabled), key);
             Assert.Equal(expected, Assert.Single(outputs));
             editor.FocusDrawing();
             Send(Target, Key.LeftShift, ctrl | ModifierKeys.Shift, Keyboard.PreviewKeyDownEvent, key);
@@ -250,5 +251,77 @@ public sealed class CommandReleaseTests
             Assert.Equal(new[] { expected, expected }, outputs);
         }
         finally { editor.Close(); }
+    });
+
+    [Fact]
+    public Task ReleaseDuringDisabledOutputAllowsImmediateRetry() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outputs = new List<CaptureAction>();
+        var editor = new EditorWindow(new Whiteboard(320, 160, false).Create(),
+            (action, _, _) => { outputs.Add(action); return canceled.Task; });
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            editor.FocusDrawing();
+            Send(Target, Key.S, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+            StaThread.Until(() => outputs.Count > 0);
+            Assert.False(editor.IsEnabled);
+            Assert.Equal(CaptureAction.Save, Assert.Single(outputs));
+            // The disabled window receives no key-up when both keys are released.
+            WithKeys(ModifierKeys.None, () =>
+            {
+                canceled.SetResult(false);
+                StaThread.Until(() => editor.IsEnabled);
+            });
+            editor.FocusDrawing();
+            Send(Target, Key.LeftCtrl, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+            Press(Key.S, ModifierKeys.Control);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Equal(new[] { CaptureAction.Save, CaptureAction.Save }, outputs);
+        }
+        finally { canceled.TrySetResult(false); editor.Close(); }
+    });
+
+    [Fact]
+    public Task ReleasingControlDoesNotChooseTheSelectedEditorMenuAction() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var outputs = new List<CaptureAction>();
+        var editor = new EditorWindow(new Whiteboard(320, 160, false).Create(),
+            (action, _, _) => { outputs.Add(action); return Task.FromResult(false); }) { Width = 900 };
+        void Pump() => editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        try
+        {
+            editor.Show();
+            Assert.True(editor.Activate());
+            editor.UpdateLayout();
+            editor.FitToolbar(900);
+            var launcher = editor.Commands.Children.OfType<Button>()
+                .Single(b => AutomationProperties.GetAutomationId(b) == "AnnotationGroup-file");
+            launcher.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            var menu = editor.AnnotationMenu;
+            Assert.True(menu.IsOpen);
+            var item = menu.Items.OfType<MenuItem>()
+                .Single(i => AutomationProperties.GetAutomationId(i) == "AnnotationAction-quick-saveMenuItem");
+            Assert.True(item.Focus());
+            Send(item, Key.LeftCtrl, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+            Assert.True(Send(item, Key.Enter, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent).Handled);
+            Send(item, Key.LeftCtrl, ModifierKeys.None, Keyboard.PreviewKeyUpEvent, Key.Enter);
+            Assert.False(Send(item, Key.Enter, ModifierKeys.None, Keyboard.PreviewKeyDownEvent).IsRepeat);
+            WithKeys(ModifierKeys.None, Pump, Key.Enter);
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Empty(outputs);
+            Assert.True(menu.IsOpen);
+            Send(item, Key.Enter, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+            Send(item, Key.Enter, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+            Pump();
+            StaThread.Until(() => editor.IsEnabled);
+            Assert.Equal(CaptureAction.QuickSave, Assert.Single(outputs));
+        }
+        finally { editor.AnnotationMenu.IsOpen = false; editor.Close(); }
     });
 }
