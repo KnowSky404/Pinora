@@ -83,7 +83,7 @@ internal sealed partial class OverlayWindow
                 "ocr" => "O",
                 "scan" => "B",
                 "scroll" => "L",
-                "size" => "G",
+                "size" => "D",
                 "magnifier" when showLoupe => "M",
                 _ => ""
             });

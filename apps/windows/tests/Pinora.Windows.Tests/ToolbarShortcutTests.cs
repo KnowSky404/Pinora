@@ -73,7 +73,7 @@ public sealed class ToolbarShortcutTests
             CheckItem(overlay.MoreMenu, "CaptureOcr", "O");
             CheckItem(overlay.MoreMenu, "CaptureScan", "B");
             CheckItem(overlay.MoreMenu, "CaptureScroll", "L");
-            CheckItem(overlay.MoreMenu, "CaptureSize", "G");
+            CheckItem(overlay.MoreMenu, "CaptureSize", "D");
             CheckItem(overlay.MoreMenu, "CaptureUpload", "");
             var enabled = CheckItem(overlay.MoreMenu, "CaptureHistory", "Page Up");
             Assert.True(enabled.IsEnabled);
