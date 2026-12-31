@@ -191,6 +191,11 @@ public sealed class ShortcutRegistrationTests
                 Assert.True(slots.Values.ContainsKey(RemoteSlot.Pending));
                 Assert.Empty(window.Status.Text);
                 string warning = window.NoticeText.Text;
+                Save(window);
+                Assert.Equal(warning, window.NoticeText.Text);
+                Assert.True(window.Notice.IsVisible && window.ServicesPage.IsSelected);
+                Assert.True(slots.Values.ContainsKey(RemoteSlot.Pending));
+                Assert.Empty(window.Status.Text);
                 window.PinKey.SelectedItem = window.Shortcut.SelectedItem;
                 Save(window);
                 Assert.Equal(Ui.UseDifferentShortcutsForCaptureAnd, window.Status.Text);
