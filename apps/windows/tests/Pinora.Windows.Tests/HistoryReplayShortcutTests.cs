@@ -45,7 +45,8 @@ public sealed class HistoryReplayShortcutTests
     private static bool Press(UIElement target, Key key, ModifierKeys modifiers = ModifierKeys.None) =>
         Send(target, key, modifiers).Handled;
 
-    private static KeyEventArgs Send(UIElement target, Key key, ModifierKeys modifiers, RoutedEvent? phase = null)
+    private static KeyEventArgs Send(UIElement target, Key key, ModifierKeys modifiers,
+        RoutedEvent? phase = null, Key? stillDown = null)
     {
         Assert.Same(target, Keyboard.FocusedElement);
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key)
@@ -56,6 +57,7 @@ public sealed class HistoryReplayShortcutTests
         if (modifiers.HasFlag(ModifierKeys.Control)) keys[0x11] = keys[0xa2] = 0x80;
         if (modifiers.HasFlag(ModifierKeys.Shift)) keys[0x10] = keys[0xa0] = 0x80;
         if (phase == Keyboard.PreviewKeyDownEvent) keys[KeyInterop.VirtualKeyFromKey(key)] = 0x80;
+        if (stillDown is { } held) keys[KeyInterop.VirtualKeyFromKey(held)] = 0x80;
         try
         {
             Assert.True(SetKeyboardState(keys));
@@ -209,6 +211,30 @@ public sealed class HistoryReplayShortcutTests
         Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
         if (viewer.IsVisible) Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
         Assert.Equal(CaptureAction.QuickSave, viewer.Choice);
+        Assert.False(viewer.IsVisible);
+    });
+
+    [Theory]
+    [InlineData(Key.Q)]
+    [InlineData(Key.P)]
+    [InlineData(Key.Enter)]
+    [InlineData(Key.Space)]
+    public Task ReleasingModifierBeforeTheMainKeyCannotTurnAChordIntoOutput(Key key) => Replay(viewer =>
+    {
+        var button = FocusQuickSave(viewer);
+        Send(button, Key.LeftCtrl, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+        Send(button, key, ModifierKeys.Control, Keyboard.PreviewKeyDownEvent);
+        Assert.Null(viewer.Choice);
+        Send(button, Key.LeftCtrl, ModifierKeys.None, Keyboard.PreviewKeyUpEvent, stillDown: key);
+        var held = Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+        Assert.Null(viewer.Choice);
+        Assert.True(held.Handled);
+        Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+        Assert.Null(viewer.Choice);
+        Assert.True(viewer.IsVisible);
+        Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyDownEvent);
+        if (viewer.IsVisible) Send(button, key, ModifierKeys.None, Keyboard.PreviewKeyUpEvent);
+        Assert.Equal(key == Key.P ? CaptureAction.Pin : CaptureAction.QuickSave, viewer.Choice);
         Assert.False(viewer.IsVisible);
     });
 
