@@ -135,6 +135,14 @@ public sealed class PolylineHandoffTests
                 Assert.True(editor.CustomColor.IsKeyboardFocusWithin);
                 var field = Assert.IsType<TextBox>(Keyboard.FocusedElement);
                 Assert.Equal("#oops", field.SelectedText);
+                editor.FocusDrawing();
+                Press(view, Key.E);
+                Assert.False(editor.CustomColor.IsVisible);
+                editor.BeginAt(view, new Point(160, 100), default, 1);
+                Assert.True(editor.CustomColor.IsVisible);
+                Assert.Same(field, Keyboard.FocusedElement);
+                Assert.Equal("#oops", field.SelectedText);
+                Assert.Equal(Vertices, view.Preview!.Points);
                 editor.CustomColor.Text = "#0177AA";
                 Assert.NotEqual(Ui.InvalidHexColor, editor.Status.Text);
             }

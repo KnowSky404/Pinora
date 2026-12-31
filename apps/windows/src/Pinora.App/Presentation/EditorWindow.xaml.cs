@@ -240,7 +240,8 @@ public partial class EditorWindow : Window
         if (UseCustomColor.IsEnabled && UseCustomColor.IsChecked == true && !CustomColor.IsValid &&
             Tool is not (MarkTool.Select or MarkTool.Eraser or MarkTool.Redact))
         {
-            CustomColor.FocusInput();
+            if (HasPolylineDraft) CorrectPathColor();
+            else CustomColor.FocusInput();
             return false;
         }
         return true;
@@ -354,6 +355,17 @@ public partial class EditorWindow : Window
         UpdateCompletionHint();
     }
 
+    private void CorrectPathColor()
+    {
+        ShowDetails(true);
+        ShowPathStatus(Ui.InvalidHexColor);
+        // A collapsed panel may not have attached the inner TextBox yet.
+        // Finish layout here so focus is correct before the next keystroke.
+        HeaderScroll.UpdateLayout();
+        CustomColor.FocusInput();
+        CustomColor.BringIntoView();
+    }
+
     private bool FinishPath()
     {
         if (!HasPolylineDraft) return true;
@@ -363,9 +375,7 @@ public partial class EditorWindow : Window
             Preview();
             if (UseCustomColor.IsChecked == true && !CustomColor.IsValid)
             {
-                ShowDetails(true);
-                ShowPathStatus(Ui.InvalidHexColor);
-                CustomColor.FocusInput();
+                CorrectPathColor();
                 return false;
             }
             if (points.Count < 2)
