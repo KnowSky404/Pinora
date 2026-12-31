@@ -4,6 +4,13 @@
 
 Pinora is a local-first, native Windows screenshot tool. Adjust a capture region, stitch scrolling screenshots, add annotations, or pin an image above other windows for reference. Recognize text and barcodes locally and export PNG, JPEG, or lossless WebP.
 
+> [!IMPORTANT]
+> **Check the output before sharing images from 0.9.0.** The [0.9.1 fixes](docs/windows-changes.md) are unreleased and await Windows 11 testing.
+>
+> - **Annotations** · Use **Redact** to cover sensitive details. Pressing `Esc` in a color or export field can discard all annotations. Select a tool with the mouse. Paste the result locally or reopen the saved file to check the redactions.
+> - **Pins** · **Copy source text** includes covered words. Right-click the pin and choose **Copy displayed pixels** or **Copy visible region**. You can also close the menu, press `Ctrl+C` on the pin and release `C` first.
+> - **History** · `Ctrl+Q` can save a whole previous capture. Press `Esc` to leave history.
+
 ## Download for Windows
 
 [Pinora 0.9.0 for Windows](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.9.0) is a **stable release** for in-service editions of **Windows 11 x64**, starting with 24H2 (build 26100).

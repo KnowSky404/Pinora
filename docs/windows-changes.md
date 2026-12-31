@@ -20,7 +20,7 @@
 
 ## main · 0.9.1-rc.3 · 维护候选，未发布
 
-- [重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md) 修复重做丢弃修改并让复制跳过效果确认的问题。两种快捷键和按钮行为一致。旧版请在重做或输出前明确应用修改。敏感内容使用纯色遮盖并检查输出。
+- [重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md) 修复重做丢弃修改并让复制跳过效果确认的问题。两种快捷键和按钮行为一致。旧版调整效果后请勿直接重做。点「应用」会清空重做记录，处理完成后请检查效果再输出。敏感内容使用纯色遮盖并检查输出。
 - 继承 [#323](https://github.com/KnowSky404/Pinora/pull/323) 和 [#320](https://github.com/KnowSky404/Pinora/pull/320)。RC.2 为 [`84ed826`](https://github.com/KnowSky404/Pinora/commit/84ed82657be39f2511c8f2ed6b24d0701c60d19c)，[CI 52943120648 / 1](https://github.com/KnowSky404/Pinora/actions/runs/52943120648) 清单 SHA-256 为 `786d0fc6d7557e75223d7e50368b23771f0b6b240b7616746322e17f1761761c`。
 - 继续使用 0.9.1 PATCH，安装身份、运行时、文件格式和设置不变。以新候选的完整包重新验收。
 
