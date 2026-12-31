@@ -79,26 +79,48 @@ internal sealed class HistoryReplay : Window
             Select(origin, Point(e));
             view.ReleaseMouseCapture();
         };
+        // WPF clears IsRepeat on any key-up, even when only Ctrl was released.
+        // A rejected chord must not turn into a bare command while its key is held.
+        var heldCommands = new HashSet<Key>();
+        Activated += (_, _) => heldCommands.RemoveWhere(Keyboard.IsKeyUp);
+        PreviewKeyUp += (_, e) => heldCommands.Remove(ShortcutKeys.EventKey(e));
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Tab || (e.Key == Key.Enter && Keyboard.FocusedElement is Button)) return;
-            if ((Keyboard.Modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) != 0) return;
-            e.Handled = true;
-            if (e.IsRepeat) return;
-            switch (e.Key)
+            bool repeat = e.IsRepeat;
+            var key = ShortcutKeys.EventKey(e);
+            if (key is Key.Enter or Key.Space or Key.C or Key.E or Key.S or Key.Q or Key.P or Key.T or Key.O or Key.B)
+                repeat |= !heldCommands.Add(key);
+            if (e.Key is Key.Tab or Key.System or Key.ImeProcessed or Key.DeadCharProcessed) return;
+            var modifiers = Keyboard.Modifiers;
+            if (e.Key is Key.Enter or Key.Space)
             {
-                case Key.Escape: Close(); break;
-                case Key.PageUp: case Key.OemComma: Move(1); break;
-                case Key.PageDown: case Key.OemPeriod: Move(-1); break;
-                case Key.A when Keyboard.Modifiers == ModifierKeys.Control: ResetArea(); break;
-                case Key.Enter: case Key.C: Choose(CaptureAction.Copy); break;
-                case Key.E: Choose(CaptureAction.Edit); break;
-                case Key.S when Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift): Choose(CaptureAction.QuickSave); break;
-                case Key.S: Choose(CaptureAction.Save); break;
-                case Key.Q: Choose(CaptureAction.QuickSave); break;
-                case Key.P: Choose(CaptureAction.Pin); break;
-                case Key.O: Choose(CaptureAction.Ocr); break;
-                case Key.B: Choose(CaptureAction.Scan); break;
+                // Block activation before WPF can forward these keys to a focused button.
+                if (repeat || modifiers != ModifierKeys.None || view.IsMouseCaptured)
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Space || Keyboard.FocusedElement is Button) return;
+            }
+            if ((modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) != 0) return;
+            e.Handled = true;
+            if (repeat) return;
+            switch (e.Key, modifiers)
+            {
+                case (Key.Escape, ModifierKeys.None): Close(); break;
+                case (Key.PageUp or Key.OemComma, ModifierKeys.None): Move(1); break;
+                case (Key.PageDown or Key.OemPeriod, ModifierKeys.None): Move(-1); break;
+                case (Key.A, ModifierKeys.Control): ResetArea(); break;
+                case (Key.Enter, ModifierKeys.None):
+                case (Key.C, ModifierKeys.None or ModifierKeys.Control): Choose(CaptureAction.Copy); break;
+                case (Key.E, ModifierKeys.None): Choose(CaptureAction.Edit); break;
+                case (Key.S, ModifierKeys.None or ModifierKeys.Control): Choose(CaptureAction.Save); break;
+                case (Key.S, ModifierKeys.Control | ModifierKeys.Shift):
+                case (Key.Q, ModifierKeys.None): Choose(CaptureAction.QuickSave); break;
+                case (Key.T, ModifierKeys.Control):
+                case (Key.P, ModifierKeys.None): Choose(CaptureAction.Pin); break;
+                case (Key.O, ModifierKeys.None): Choose(CaptureAction.Ocr); break;
+                case (Key.B, ModifierKeys.None): Choose(CaptureAction.Scan); break;
                 default: e.Handled = false; break;
             }
         };
