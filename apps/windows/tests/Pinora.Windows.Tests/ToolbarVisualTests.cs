@@ -123,12 +123,18 @@ public sealed class ToolbarVisualTests
                 Assert.Null(gallery.Preview.Source);
                 Assert.Equal(hint, gallery.EmptyHint.IsVisible);
                 Assert.Equal(reset, gallery.ResetEmpty.IsVisible);
+                // The image viewport is collapsed when its sibling empty message is displayed.
+                Assert.False(gallery.Viewport.IsVisible);
+                var preview = Assert.IsType<Grid>(gallery.EmptyState.Parent);
                 foreach (var child in gallery.EmptyState.Children.OfType<FrameworkElement>().Where(e => e.IsVisible))
                 {
-                    var start = child.TranslatePoint(default, gallery.Viewport);
                     Assert.True(child.ActualWidth > 0 && child.ActualHeight > 0);
-                    Assert.InRange(start.X, -1, gallery.Viewport.ActualWidth - child.ActualWidth + 1);
-                    Assert.InRange(start.Y, -1, gallery.Viewport.ActualHeight - child.ActualHeight + 1);
+                    foreach (var host in new FrameworkElement[] { preview, gallery.Panel })
+                    {
+                        var start = child.TranslatePoint(default, host);
+                        Assert.InRange(start.X, -1, host.ActualWidth - child.ActualWidth + 1);
+                        Assert.InRange(start.Y, -1, host.ActualHeight - child.ActualHeight + 1);
+                    }
                 }
                 SaveSample(gallery.Panel, $"recent-{state}-{width}", dark, width == 540 ? 1.25 : 1);
             }
