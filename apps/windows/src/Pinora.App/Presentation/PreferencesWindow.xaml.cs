@@ -461,6 +461,7 @@ public partial class PreferencesWindow : Window
             {
                 Color = palette[DefaultColor.SelectedIndex] - '0', Width = (int)DefaultWidth.Value, Pattern = DefaultPattern.SelectedIndex
             };
+            Status.Text = "";
             if (!SaveWithServices(new CapturePreferences(null,
                 Format.SelectedIndex == 2 ? "webp" : Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
@@ -505,9 +506,14 @@ public partial class PreferencesWindow : Window
         {
             ShowNotice(Ui.UnableToSaveCheckPermissionsAnd, persistent: true);
         }
+        catch (ShortcutRegistrationException error)
+        {
+            Report(KeysPage, error.Target == ShortcutTarget.Capture ? Shortcut : PinKey,
+                Ui.ShortcutUnavailable(error.Target, error.Shortcut));
+        }
         catch (InvalidOperationException)
         {
-            Report(KeysPage, Shortcut, Ui.ShortcutUnavailableChooseAnotherShortcutOr);
+            ShowNotice(Ui.CouldNotApplySettings, persistent: true);
         }
     }
 }
