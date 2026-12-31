@@ -154,11 +154,13 @@ public sealed class ToolbarShortcutTests
     });
 
     [Theory]
-    [InlineData("zh-CN", false)]
-    [InlineData("en-US", false)]
-    [InlineData("zh-CN", true)]
-    [InlineData("en-US", true)]
-    public Task GlobalBindingsAreOmittedFromButtonsGroupsAndPinReplacement(string locale, bool pin) => StaThread.Run(() =>
+    [InlineData("zh-CN", false, false)]
+    [InlineData("en-US", false, false)]
+    [InlineData("zh-CN", true, false)]
+    [InlineData("en-US", true, false)]
+    [InlineData("zh-CN", true, true)]
+    [InlineData("en-US", true, true)]
+    public Task GlobalBindingsAreOmittedFromButtonsGroupsAndPinReplacement(string locale, bool inline, bool pin) => StaThread.Run(() =>
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
         var preferences = pin
@@ -167,7 +169,7 @@ public sealed class ToolbarShortcutTests
         int outputs = 0;
         var editor = new EditorWindow(new Whiteboard(200, 140, false).Create(),
             (_, _, _) => { outputs++; return Task.FromResult(false); }, preferences);
-        var host = pin ? new Window { Content = editor.InlineTools(pin: true) } : editor;
+        var host = inline ? new Window { Content = editor.InlineTools(pin) } : editor;
         try
         {
             host.Width = 900;
@@ -181,7 +183,9 @@ public sealed class ToolbarShortcutTests
             string applyLabel = pin ? (Ui.Chinese ? "应用到当前贴图 (Enter)" : "Apply to pin (Enter)") : $"{Ui.Pin} (Ctrl+T)";
             Assert.Equal(copy, editor.DisplayShortcut("copy"));
             Assert.Equal(save, editor.DisplayShortcut("save"));
-            CheckLabel(editor.CopyCommand, copy, pin ? $"{Ui.Copy} (Ctrl+C)" : Ui.Copy);
+            string copyLabel = pin ? $"{Ui.Copy} (Ctrl+C)" : inline
+                ? (Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)") : Ui.Copy;
+            CheckLabel(editor.CopyCommand, copy, copyLabel);
             CheckLabel(editor.SaveCommand, save, pin ? $"{Ui.SaveDialog} (Ctrl+S)" : Ui.SaveDialog);
             CheckLabel(editor.QuickSaveCommand, quick, pin ? Ui.QuickSaveToConfiguredFolder :
                 $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
@@ -196,6 +200,7 @@ public sealed class ToolbarShortcutTests
             Pump();
             editor.FitToolbar(210);
             host.UpdateLayout();
+            CheckLabel(editor.CopyCommand, copy, copyLabel);
             if (pin) CheckLabel(ButtonById(editor.Commands, "AnnotationApplyToPin"), apply, applyLabel);
             Open(editor.Commands, "AnnotationGroup-rescue", menu);
             CheckMenuHint(menu, editor.SaveCommand, "save", save, true);
