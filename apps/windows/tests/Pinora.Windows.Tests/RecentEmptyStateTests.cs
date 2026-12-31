@@ -61,6 +61,9 @@ public sealed class RecentEmptyStateTests
             Assert.False(history.Remember(image));
             Assert.Equal(0, history.Revision);
             var notice = AutomationProperties.GetHelpText(gallery.Keep);
+            Assert.Equal(notice, gallery.Keep.ToolTip);
+            Assert.Equal(notice, gallery.Limit.ToolTip);
+            Assert.True(ToolTipService.GetShowOnDisabled(gallery.Limit));
             Assert.StartsWith(Ui.Chinese ? "勾选后" : "When checked", notice);
             Assert.Contains(Ui.Chinese ? "取消勾选会清空列表" : "Unchecking clears the list", notice);
             Assert.Contains(Ui.Chinese ? "关闭此窗口不会清空列表" : "Closing this window keeps it", notice);
@@ -166,6 +169,9 @@ public sealed class RecentEmptyStateTests
             {
                 gallery.Show();
                 Assert.Equal(pending ? Ui.CacheUnsaved : Ui.AutoHistoryFailure, gallery.StorageNotice.Text);
+                Assert.Equal(gallery.StorageNotice.Text, gallery.Keep.ToolTip);
+                Assert.Equal(gallery.StorageNotice.Text, gallery.Limit.ToolTip);
+                Assert.True(ToolTipService.GetShowOnDisabled(gallery.Keep));
                 Assert.Contains(Ui.Chinese ? "自动暂存" : "Automatic history", gallery.Empty.Text);
                 Assert.Contains(Ui.Chinese ? "暂存目录" : "cache folder", gallery.EmptyHint.Text);
                 Assert.DoesNotContain(Ui.RememberOutputsUntilExit, gallery.EmptyHint.Text);

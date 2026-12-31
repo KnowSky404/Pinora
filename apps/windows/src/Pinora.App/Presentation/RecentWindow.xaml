@@ -20,7 +20,7 @@
                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel Margin="0,0,0,10">
                 <WrapPanel VerticalAlignment="Center" Margin="0,0,0,6">
-                    <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center"/>
+                    <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <TextBox x:Name="Query" Width="184" MaxLength="100" Padding="6" VerticalAlignment="Center"
                              AutomationProperties.Name="{x:Static ui:Ui.GallerySearch}" AutomationProperties.AcceleratorKey="Ctrl+F"
                              ToolTip="{x:Static ui:Ui.GallerySearch}" IsUndoEnabled="False"/>
@@ -39,11 +39,13 @@
                     </Grid.ColumnDefinitions>
                     <WrapPanel VerticalAlignment="Center">
                         <CheckBox x:Name="Keep" Content="{x:Static ui:Ui.RememberOutputsUntilExit}" VerticalAlignment="Center"
+                                  ToolTip="{Binding ElementName=StorageNotice, Path=Text}" ToolTipService.ShowOnDisabled="True"
                                   AutomationProperties.HelpText="{Binding ElementName=StorageNotice, Path=Text}"
                                   Margin="0,0,12,0" Click="Configure"/>
                         <StackPanel Orientation="Horizontal">
-                            <Label Target="{Binding ElementName=Limit}" Content="{x:Static ui:Ui.MaximumImages}"/>
+                            <Label Target="{Binding ElementName=Limit}" Content="{x:Static ui:Ui.MaximumImages}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                             <ComboBox x:Name="Limit" Width="72" Padding="6,4" SelectionChanged="LimitChanged"
+                                      ToolTip="{Binding ElementName=StorageNotice, Path=Text}" ToolTipService.ShowOnDisabled="True"
                                       AutomationProperties.HelpText="{Binding ElementName=StorageNotice, Path=Text}"/>
                         </StackPanel>
                         <TextBlock x:Name="Usage" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>

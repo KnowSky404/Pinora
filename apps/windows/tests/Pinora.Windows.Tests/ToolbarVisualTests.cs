@@ -136,7 +136,8 @@ public sealed class ToolbarVisualTests
                         Assert.InRange(start.Y, -1, host.ActualHeight - child.ActualHeight + 1);
                     }
                 }
-                SaveSample(gallery.Panel, $"recent-{state}-{width}", dark, width == 540 ? 1.25 : 1);
+                var frame = GalleryFrame(gallery.Panel, width == 540 ? 1.25 : 1);
+                SaveBitmap(frame, $"recent-{state}-{width}", dark);
             }
 
             Check("off", hint: true);
@@ -267,6 +268,27 @@ public sealed class ToolbarVisualTests
                 else foreach (var label in Labels(child)) yield return label;
             }
         }
+    }
+
+    private static BitmapSource GalleryFrame(DockPanel panel, double scale)
+    {
+        // RenderTargetBitmap includes the layout offset. Capture the margin too, then
+        // crop to the panel bounds so the right and bottom controls stay in the sample.
+        var offset = VisualTreeHelper.GetOffset(panel);
+        var bounds = new Int32Rect((int)Math.Round(offset.X * scale), (int)Math.Round(offset.Y * scale),
+            (int)Math.Round(panel.ActualWidth * scale), (int)Math.Round(panel.ActualHeight * scale));
+        var bitmap = new RenderTargetBitmap(bounds.X + bounds.Width, bounds.Y + bounds.Height,
+            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(panel);
+        var frame = new CroppedBitmap(bitmap, bounds);
+        var pixel = new byte[4];
+        foreach (var x in new[] { 1, bounds.Width - 2 })
+        foreach (var y in new[] { 1, bounds.Height - 2 })
+        {
+            frame.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+            Assert.Equal(255, pixel[3]);
+        }
+        return frame;
     }
 
     private static void SaveSample(FrameworkElement mat, string name, bool dark, double scale)

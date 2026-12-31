@@ -11,4 +11,6 @@
 
 预览区沿用原来的标题和重置按钮。在未选择图片时，按状态展示标题和必要的下一步。已有图片不因说明文字而自动选中、写入或被移除。自动暂存的失败状态优先于普通空列表提示，不根据内存列表推断磁盘内容。
 
+在小窗口里，说明文字随顶部区域滚动。悬停记录开关或图片上限时也能查看同一条提示，禁用时保留故障信息。视觉测试按面板实际偏移截取完整画面，并检查四角不含透明带。
+
 High Priestess 只读分析空状态和隐私边界。Magician 在 pinora-empty 的 task/recent-empty-state 负责 RecentWindow、界面文字和 RecentEmptyStateTests。Emperor 在 ToolbarVisualTests 使用独立的合成图，检查 540 × 480、960 × 650 与两种语言、主题，并在 pinora-preview 与图库整理、识别改动集成。Justice 独立只读复核本地与远端 HEAD。
