@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Xml.Linq;
@@ -265,12 +266,14 @@ public sealed class ToolbarVisualTests
         var window = new PreferencesWindow(new(DelaySeconds: delay), _ => Assert.Fail(), _ => LoginStartupState.Off,
             startCapture: () => Assert.Fail(), remoteSlots: new RemoteSettingsDraftTests.MemorySlots())
         {
-            Width = 540, Height = 360
+            Width = 540, Height = 360, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14
         };
         try
         {
             ApplyTheme(window, delay > 0);
             ApplyDialogStyles(window);
+            window.SetResourceReference(Control.ForegroundProperty, "Ink");
             window.Show();
             window.UpdateLayout();
             var page = window.PageScroll;
@@ -286,6 +289,22 @@ public sealed class ToolbarVisualTests
                 Assert.InRange(start.X, -1, page.ViewportWidth - element.ActualWidth + 1);
                 Assert.InRange(start.Y, -1, page.ViewportHeight - element.ActualHeight + 1);
             }
+            var button = window.CaptureNow;
+            var ring = Assert.IsType<Border>(button.Template.FindName("FocusRing", button));
+            Assert.True(button.Focus());
+            Assert.True(ring.IsVisible);
+            Control[] sequence = [button, window.Shortcut, window.Record, window.PinKey, window.RecordPin];
+            for (var i = 1; i < sequence.Length; i++)
+            {
+                Assert.True(sequence[i - 1].MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+                Assert.Same(sequence[i], Keyboard.FocusedElement);
+                Assert.False(ring.IsVisible);
+            }
+            foreach (var key in Appearance.Palette(false).Keys)
+                window.Resources[key] = Appearance.ContrastBrush(key);
+            window.UpdateLayout();
+            Assert.Same(SystemColors.WindowTextBrush, window.CaptureScope.Foreground);
+            Assert.Same(SystemColors.HighlightBrush, button.Background);
         }
         finally { window.Close(); }
     });
