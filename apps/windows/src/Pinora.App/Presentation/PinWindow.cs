@@ -210,7 +210,7 @@ internal sealed partial class PinWindow : Window
             Item(Ui.EditColorDialog, () =>
             {
                 if (!busy)
-                    TextPin.EditCard(this, color.Value, annotation != null || !TextPin.IsSolidCard(original, color.Value), updated =>
+                    TextPin.EditCard(this, color.Value, annotation?.HasMarks == true || !TextPin.IsSolidCard(original, color.Value), updated =>
                     {
                         RestoreFull();
                         annotation = null;

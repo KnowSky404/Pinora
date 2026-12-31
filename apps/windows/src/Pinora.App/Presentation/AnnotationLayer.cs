@@ -44,6 +44,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
     internal string Series { get; set; } = "";
     internal int NextNumber => marks.Where(mark => mark.Series == Series).Select(mark => mark.Number).DefaultIfEmpty(0).Max() + 1;
     internal bool CanAdd => marks.Count < 512;
+    internal bool HasMarks => marks.Count != 0;
     public bool CanUndo => undo.Count != 0;
     public bool CanRedo => redo.Count != 0;
 

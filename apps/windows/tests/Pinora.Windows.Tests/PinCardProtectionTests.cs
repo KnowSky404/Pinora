@@ -208,13 +208,22 @@ public sealed class PinCardProtectionTests
         finally { pins.CloseAll(); }
     });
 
-    [Fact]
-    public Task PlainCardCanChangeImmediatelyButMatchingPixelsDoNotHideEditableMarks() => StaThread.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PlainCardCanChangeImmediatelyButMatchingPixelsDoNotHideEditableMarks(bool applyEmpty) => StaThread.Run(() =>
     {
         var pins = new PinWindows();
         try
         {
             var pin = Card(pins);
+            if (applyEmpty)
+            {
+                var editor = Editor(pin);
+                Assert.False(editor.Layer.HasMarks);
+                pin.Dispatcher.InvokeAsync(() => Click(editor.PinCommand));
+                StaThread.Until(() => !editor.IsVisible);
+            }
             Edit(pin, (panel, input, apply) =>
             {
                 input.Text = "#000";
@@ -231,9 +240,9 @@ public sealed class PinCardProtectionTests
                 Assert.True(panel.Children.OfType<CheckBox>().Single().IsVisible);
                 Assert.False(apply.IsEnabled);
             });
-            var editor = Editor(pin);
-            Assert.NotNull(editor.Layer.Hit(new(25, 25)));
-            editor.Close();
+            var reopened = Editor(pin);
+            Assert.NotNull(reopened.Layer.Hit(new(25, 25)));
+            reopened.Close();
         }
         finally { pins.CloseAll(); }
     });
