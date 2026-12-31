@@ -137,4 +137,27 @@ public sealed class OverlayCommandReleaseTests
             Assert.True(result.IsCompletedSuccessfully);
             Assert.Equal(area, result.GetAwaiter().GetResult()?.Bounds);
         }, switchWindow);
+
+    [Fact]
+    public Task ActivationKeepsOnlyCommandsStillPhysicallyDown() =>
+        Check((session, windows, actions, result) =>
+        {
+            var first = Copy(windows[0]);
+            Down(first, Key.LeftCtrl, ModifierKeys.Control);
+            Down(first, Key.Q, ModifierKeys.Control);
+            Down(first, Key.P, ModifierKeys.Control, Key.Q);
+            Up(first, Key.LeftCtrl, ModifierKeys.None, Key.Q, Key.P);
+            // Q was released outside the window. P stays down while the other overlay activates.
+            WithKeys(ModifierKeys.None, () => Assert.True(session.Resize(Area(windows[1]))), Key.P);
+            var target = Copy(windows[1]);
+            Assert.False(Down(target, Key.P).IsRepeat);
+            Up(target, Key.P);
+            Assert.Empty(actions);
+            Assert.False(result.IsCompleted);
+            Down(target, Key.Q);
+            Up(target, Key.Q);
+            Assert.Equal(CaptureAction.QuickSave, Assert.Single(actions));
+            Assert.True(result.IsCompletedSuccessfully);
+            Assert.Equal(Area(windows[1]), result.GetAwaiter().GetResult()?.Bounds);
+        }, twoWindows: true);
 }
