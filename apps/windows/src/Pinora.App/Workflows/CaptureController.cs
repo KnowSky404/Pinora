@@ -170,8 +170,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             if (recent)
             {
                 browsingHistory = true;
-                var gallery = new RecentWindow(Recent, pins.CanAdd, automatic);
-                ShowDialog(gallery);
+                var gallery = BrowseRecent();
                 if (cancellation.IsCancellationRequested)
                     return;
                 if (gallery.Batch is { } batch)
@@ -259,7 +258,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     {
         current?.Cancel();
         session?.Cancel();
-        // Close OCR before its editor. Closing just the child would resume the edit session.
+        // Close nested translation and OCR dialogs before returning to their gallery or editor.
         foreach (Window dialog in dialogs.ToArray())
             if (dialog.IsVisible)
                 dialog.Close();
@@ -397,6 +396,41 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         return (frames, images, before, after);
     }
 
+    internal RecentWindow BrowseRecent()
+    {
+        var gallery = new RecentWindow(Recent, pins.CanAdd, automatic);
+        gallery.OcrRequested += image =>
+        {
+            if (stopping || current?.IsCancellationRequested == true) return;
+            try { ShowOcr(image, scan: false, owner: gallery); }
+            catch (Exception error) when (error is Win32Exception or ExternalException or InvalidOperationException
+                or ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                if (!stopping)
+                    reportError(Ui.Chinese ? "无法打开本机文字识别，请重试。" : "Could not open local OCR. Try again.", error);
+            }
+        };
+        ShowDialog(gallery);
+        return gallery;
+    }
+
+    internal Func<BitmapSource, bool, Action<string>, OcrWindow> CreateOcr { get; init; } =
+        static (image, scan, translate) => new OcrWindow(image, scan, translate);
+
+    private void ShowOcr(BitmapSource image, bool scan, Window? owner = null)
+    {
+        OcrWindow? reader = null;
+        reader = CreateOcr(image, scan, text =>
+        {
+            if (reader?.IsVisible != true || stopping) return;
+            var dialog = new TranslationWindow(translation, text);
+            if (reader.Owner != null) dialog.Owner = reader;
+            ShowDialog(dialog);
+        });
+        if (owner != null) reader.Owner = owner;
+        ShowDialog(reader);
+    }
+
     internal void ShowDialog(Window window)
     {
         var hidden = pins.HideForDialog();
@@ -499,8 +533,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 return false;
             case CaptureAction.Scan:
             case CaptureAction.Ocr:
-                ShowDialog(new OcrWindow(bitmap, selection.Action == CaptureAction.Scan,
-                    text => ShowDialog(new TranslationWindow(translation, text))));
+                ShowOcr(bitmap, selection.Action == CaptureAction.Scan);
                 return false;
             case CaptureAction.Copy:
                 started = Stopwatch.GetTimestamp();
