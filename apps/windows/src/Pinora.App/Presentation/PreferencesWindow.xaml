@@ -16,7 +16,11 @@
                     <Border Background="{DynamicResource Accent}" Width="34" Height="34" CornerRadius="10">
                         <TextBlock Text="P" Foreground="{DynamicResource OnAccent}" FontWeight="Bold" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <TextBlock Text="Pinora" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center" Margin="10,0"/>
+                    <StackPanel VerticalAlignment="Center" Margin="10,0">
+                        <TextBlock x:Name="BrandTitle" Text="Pinora" FontWeight="SemiBold" FontSize="21"/>
+                        <TextBlock x:Name="PreviewEdition" FontSize="12" Foreground="{DynamicResource Muted}"
+                                   AutomationProperties.AutomationId="SettingsPreviewEdition" Visibility="Collapsed"/>
+                    </StackPanel>
                 </StackPanel>
                 <ListBox Grid.Row="1" x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="0"
                          SelectedIndex="0" FocusVisualStyle="{x:Null}"

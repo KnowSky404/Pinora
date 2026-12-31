@@ -33,6 +33,9 @@ public partial class PreferencesWindow
 
     private void InitializeSystemAndAbout()
     {
+        BrandTitle.FontSize = ShellIdentity.Preview ? 18 : 21;
+        PreviewEdition.Text = Ui.Chinese ? "预览版" : "Preview";
+        PreviewEdition.Visibility = ShellIdentity.Preview ? Visibility.Visible : Visibility.Collapsed;
         StartupScope.Text = Ui.Chinese ? "登录启动的更改立即生效。取消设置不会还原此开关。"
             : "Startup changes take effect immediately. Cancel won’t undo them.";
         AutomationProperties.SetHelpText(StartupToggle, StartupScope.Text);
@@ -60,6 +63,18 @@ public partial class PreferencesWindow
     private sealed record ChannelOption(UpdateChannel Value, string Label);
     private UpdateChannel initialChannel;
 
+    private static string ChannelDescription(bool preview, bool canChoose)
+    {
+        if (preview)
+            return Ui.Chinese ? "这里只筛选手动检查的结果，保存后记住选择。选「仅正式版」后仍在使用 Pinora 预览版。不会自动安装或迁移数据。"
+                : "This filters manual update checks. Save to remember your choice. Choosing “Stable only” keeps you on Pinora Preview. Nothing is installed or migrated automatically.";
+        return canChoose
+            ? Ui.Chinese ? "按所选渠道手动检查，保存后记住选择。不会自动安装或降级。"
+                : "Check the selected channels manually. Save to remember your choice. No automatic installs or downgrades."
+            : Ui.Chinese ? "仅手动检查正式版更新，不会自动安装。"
+                : "Manual checks only show stable releases. Nothing installs automatically.";
+    }
+
     private void InitializeChannels()
     {
         var installed = WindowsReleaseVersion.Parse(RunningVersion) is { } version
@@ -76,11 +91,7 @@ public partial class PreferencesWindow
         })).ToArray();
         ChannelChoice.SelectedValue = initialChannel;
         ChannelChoice.IsEnabled = ChannelChoice.Items.Count > 1;
-        ChannelHint.Text = ChannelChoice.IsEnabled
-            ? Ui.Chinese ? "按所选渠道手动检查，保存后记住选择。不会自动安装或降级。"
-                : "Check the selected channels manually. Save to remember your choice. No automatic installs or downgrades."
-            : Ui.Chinese ? "仅手动检查正式版更新，不会自动安装。"
-                : "Manual checks only show stable releases. Nothing installs automatically.";
+        ChannelHint.Text = ChannelDescription(ShellIdentity.Preview, ChannelChoice.IsEnabled);
         AutomationProperties.SetHelpText(ChannelChoice, ChannelHint.Text);
         ChannelChoice.SelectionChanged += (_, _) => InvalidateUpdate();
         AboutPage.Selected += async (_, _) => await RefreshUpdateConnection();

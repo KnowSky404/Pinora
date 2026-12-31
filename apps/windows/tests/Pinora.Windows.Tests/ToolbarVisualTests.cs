@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -230,6 +231,76 @@ public sealed class ToolbarVisualTests
         foreach (var (key, value) in Appearance.Palette(dark))
             host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
     }
+
+    [Theory]
+    [InlineData("zh-CN", 780, 610, false)]
+    [InlineData("en-US", 780, 610, true)]
+    [InlineData("zh-CN", 540, 360, true)]
+    [InlineData("en-US", 540, 360, false)]
+    public Task SettingsEditionStaysVisibleWhenFilteringUpdates(
+        string language, int width, int height, bool dark) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        bool preview = ShellIdentity.Preview;
+        bool zh = language == "zh-CN";
+        int requests = 0;
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), startCapture: () => Assert.Fail(),
+            checkRelease: (_, _, _, _) =>
+            {
+                requests++;
+                return Task.FromResult<Pinora.App.Workflows.ReleaseCheck.Match?>(null);
+            },
+            remoteSlots: new RemoteSettingsDraftTests.MemorySlots())
+        {
+            Width = width, Height = height, UseLayoutRounding = true,
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14
+        };
+        try
+        {
+            ApplyTheme(window, dark);
+            window.SetResourceReference(Control.ForegroundProperty, "Ink");
+            window.Show();
+            window.UpdateLayout();
+            var content = Assert.IsType<DockPanel>(window.Content);
+            var sidebar = Assert.IsType<Border>(content.Children[0]);
+            Assert.True(window.KeysPage.IsSelected && window.CaptureNow.IsVisible);
+            Assert.Equal("Pinora", window.BrandTitle.Text);
+            Assert.Equal(preview, window.PreviewEdition.IsVisible);
+            Assert.False(window.PreviewEdition.Focusable);
+            if (preview)
+            {
+                Assert.Equal(zh ? "预览版" : "Preview", window.PreviewEdition.Text);
+                Assert.Contains(window.PreviewEdition.Text, window.Title);
+                var label = window.PreviewEdition;
+                Assert.True(label.TranslatePoint(new(label.ActualWidth, 0), sidebar).X < sidebar.ActualWidth);
+                Assert.True(label.TranslatePoint(new(0, label.ActualHeight), window.Navigation).Y <= 0);
+                Assert.True(window.BrandTitle.TranslatePoint(default, sidebar).Y >= 0);
+            }
+            Assert.Equal(10, window.Navigation.Items.Count);
+            foreach (ListBoxItem item in window.Navigation.Items)
+            {
+                Assert.True(item.IsVisible && item.ActualHeight > 0);
+                Assert.True(item.TranslatePoint(new(0, item.ActualHeight), sidebar).Y <= sidebar.ActualHeight);
+            }
+            SaveSample(content, $"settings-{language}-{width}", dark, 1.25);
+            window.ShowAbout();
+            StaThread.Until(() => window.CheckUpdate.IsEnabled);
+            window.ChannelChoice.SelectedValue = UpdateChannel.Stable;
+            window.UpdateLayout();
+            Assert.Equal(UpdateChannel.Stable, window.ChannelChoice.SelectedValue);
+            Assert.Equal(0, requests);
+            Assert.Equal(preview, window.PreviewEdition.IsVisible);
+            Assert.Equal(window.ChannelHint.Text, AutomationProperties.GetHelpText(window.ChannelChoice));
+            Assert.Equal(preview, window.ChannelHint.Text.Contains(zh ? "仍在使用 Pinora 预览版" : "keeps you on Pinora Preview"));
+            Assert.Equal(0, window.PageScroll.ScrollableWidth);
+            Assert.Empty(window.UpdateStatus.Text);
+            SaveSample(content, $"updates-{language}-{width}", dark, 1.25);
+            window.Resources["Muted"] = Appearance.ContrastBrush("Muted");
+            Assert.Same(SystemColors.WindowTextBrush, window.PreviewEdition.Foreground);
+            Assert.Same(SystemColors.WindowTextBrush, window.ChannelHint.Foreground);
+        }
+        finally { window.Close(); }
+    });
 
     private static RenderTargetBitmap Render(FrameworkElement mat, double scale)
     {
