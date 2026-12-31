@@ -346,9 +346,15 @@ internal sealed partial class PinWindow : Window
 
     private static string ZoomLabel(double scale) => scale < .01 ? $"{scale:P2}" : $"{scale:P0}";
 
-    private void UpdateTitle() => Title = $"#{Number} · " + (PositionLocked ? Ui.Locked + " · " : "") +
-        $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : ZoomLabel(zoom)) +
-        (playback == null ? "" : $" · {playback.Rate:0.##}×") + (snap ? Ui.Snap : "") + (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
+    private void UpdateTitle()
+    {
+        // Only Run owns the working title. Inline editing uses busy independently.
+        if (lifetime.IsCancellationRequested || (busy && editing == null)) return;
+        Title = $"#{Number} · " + (PositionLocked ? Ui.Locked + " · " : "") +
+            $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : ZoomLabel(zoom)) +
+            (playback == null ? "" : $" · {playback.Rate:0.##}×") + (snap ? Ui.Snap : "") +
+            (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
+    }
 
     private double CurrentScale()
     {
@@ -404,8 +410,6 @@ internal sealed partial class PinWindow : Window
         try
         {
             await action(lifetime.Token);
-            if (!lifetime.IsCancellationRequested)
-                UpdateTitle();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception e) when (e is ExternalException or System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException
@@ -417,6 +421,7 @@ internal sealed partial class PinWindow : Window
         finally
         {
             busy = false;
+            UpdateTitle();
         }
     }
 
