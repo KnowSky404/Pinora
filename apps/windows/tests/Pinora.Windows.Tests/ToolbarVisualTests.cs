@@ -88,6 +88,9 @@ public sealed class ToolbarVisualTests
             overlay.Note(Pinora.App.Ui.StoredDesktopRemovedFForLive);
             CheckNotice();
             SaveSample(content, $"replay-cleared-{width}", false, 1.25);
+            overlay.WarnSelection(Pinora.App.Ui.ReplayWarning(Pinora.App.Ui.NoStoredDesktopForThisLayout));
+            CheckNotice();
+            SaveSample(content, $"replay-warning-{width}", false, 1.25);
         }
         finally { overlay.Close(); }
     });

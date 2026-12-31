@@ -55,20 +55,25 @@ public sealed class ReplayOriginTests
                 EditAndReturn(session, owner, windows, 120);
                 CheckOrigin();
                 Press(owner, Key.F7);
-                Assert.All(windows, window => Assert.Equal(Ui.NoStoredDesktopForThisLayout, Message(window).Text));
+                CheckWarning(Ui.NoStoredDesktopForThisLayout);
                 Press(owner, Key.Back);
                 CheckOrigin();
             }
 
             Assert.True(session.Resize(left with { Height = 20 }));
             Press(owner, Key.L);
-            Assert.Equal(Ui.ScrollNeedsALiveCapturePress, Message(owner).Text);
+            CheckWarning(Ui.ScrollNeedsLiveCapture);
             Assert.False(result.IsCompleted);
             Assert.True(session.Resize(right));
             CheckOrigin();
             Assert.Same(stored, session.Frames);
             Assert.Equal(forget, memory.Replay == null);
             var other = windows.Single(w => w.Display == right);
+            if (forget && !refresh)
+            {
+                Press(other, Key.F7);
+                CheckWarning(Ui.NoStoredDesktopForThisLayout);
+            }
             Press(other, refresh ? Key.F5 : Key.C);
             Assert.True(result.IsCompletedSuccessfully);
             Assert.Equal(refresh, session.Refresh);
@@ -79,6 +84,19 @@ public sealed class ReplayOriginTests
                 Assert.Equal(CaptureAction.Copy, choice!.Value.Action);
                 Assert.Equal(right, choice.Value.Bounds);
                 CheckPixels(session.WholeDisplay(choice.Value.Bounds)!, 130);
+            }
+
+            void CheckWarning(string reason)
+            {
+                Assert.All(windows, window =>
+                {
+                    var message = Message(window);
+                    Assert.True(message.IsVisible);
+                    Assert.StartsWith(reason + "\n", message.Text);
+                    Assert.Contains(locale == "zh-CN" ? "仍在回放" : "Replay still active", message.Text);
+                    Assert.Contains("F5", message.Text);
+                });
+                Assert.False(result.IsCompleted);
             }
 
             void CheckOrigin()

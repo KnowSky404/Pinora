@@ -55,7 +55,7 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.L)
             { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         Assert.Contains(((Grid)overlay.Content).Children.OfType<TextBlock>(),
-            text => text.IsVisible && text.Text == Ui.ScrollNeedsALiveCapturePress);
+            text => text.IsVisible && text.Text == Ui.ReplayWarning(Ui.ScrollNeedsLiveCapture));
         session.Dispose();
         Assert.Empty(session.Frames);
         Assert.Same(stored, Assert.Single(memory.Replay!));

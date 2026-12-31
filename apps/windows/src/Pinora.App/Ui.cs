@@ -382,12 +382,14 @@ public static class Ui
     public static string TrimMustLeaveAtLeastOne => Chinese ? "裁剪后至少保留一行，请输入非负整数像素。" : "Trim must leave at least one row. Use non-negative whole pixels.";
     public static string NoStoredDesktopForThisLayout => Chinese ? "此布局没有已保存的桌面。" : "No stored desktop for this layout.";
     public static string StoredDesktopFForLiveCapture => Chinese ? "正在回放桌面快照 · F5 实时截图" : "Replaying snapshot · F5 for live capture";
-    public static string ReplayUnavailable => Chinese ? "无法回放。" : "Replay unavailable.";
+    public static string ReplayUnavailable => Chinese ? "无法加载桌面快照。" : "Could not load the desktop snapshot.";
     public static string FullDesktopRetainedInMemoryF => Chinese ? "完整桌面已保存在内存 · F7 回放 · F8 清除" : "Full desktop retained in memory · F7 replay · F8 forget";
     public static string DesktopExceedsMPNoNewSnapshot => Chinese ? "桌面超过 2400 万像素，未保存新快照。" : "Desktop exceeds 24 MP. No new snapshot stored.";
     public static string StoredDesktopRemovedFForLive => Chinese ? "已清除快照，当前仍在回放 · F5 实时截图" : "Snapshot cleared. Replay still active · F5 for live capture";
     public static string StoredDesktopRemoved => Chinese ? "已清除桌面快照" : "Desktop snapshot cleared";
-    public static string ScrollNeedsALiveCapturePress => Chinese ? "滚动截图需要实时画面，请按 F5。" : "Scroll needs a live capture. Press F5.";
+    public static string ScrollNeedsLiveCapture => Chinese ? "滚动截图需要实时画面。" : "Scroll needs a live capture.";
+    public static string ReplayWarning(string reason) => reason + "\n" +
+        (Chinese ? "当前仍在回放 · F5 实时截图" : "Replay still active · F5 for live capture");
     public static string PinoraEditColor => Chinese ? "Pinora · 编辑颜色" : "Pinora · Edit color";
     public static string EnterRGBRRGGBBOrRgbR => Chinese ? "请输入 #RGB、#RRGGBB 或 rgb(r,g,b)" : "Enter #RGB, #RRGGBB or rgb(r,g,b)";
     public static string PinoraTranslateTextLocally => Chinese ? "Pinora · 本地翻译" : "Pinora · Translate text locally";

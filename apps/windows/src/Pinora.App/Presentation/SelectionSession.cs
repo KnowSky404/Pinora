@@ -206,7 +206,7 @@ internal sealed partial class SelectionSession : IDisposable
         foreach (var overlay in windows)
         {
             // A warning must not replace the source of the current replay.
-            if (replay) overlay.WarnSelection(text);
+            if (replay) overlay.WarnSelection(Ui.ReplayWarning(text));
             else overlay.Note(text);
         }
     }
@@ -577,7 +577,7 @@ internal sealed partial class SelectionSession : IDisposable
             return;
         if (replay && action == CaptureAction.Scroll)
         {
-            Note(Ui.ScrollNeedsALiveCapturePress);
+            Note(Ui.ScrollNeedsLiveCapture);
             return;
         }
         if (!confirmedRegion || completion.Task.IsCompleted) return;
@@ -588,7 +588,7 @@ internal sealed partial class SelectionSession : IDisposable
         }
         if (selection.Area > CapturedFrame.MaxPixels)
         {
-            ActionWindow().WarnSelection(Ui.SelectionTooLarge);
+            ActionWindow().WarnSelection(replay ? Ui.ReplayWarning(Ui.SelectionTooLarge) : Ui.SelectionTooLarge);
             return;
         }
         var choice = new Selection(selection, endpoint, action) { FromDesktop = true };
