@@ -106,6 +106,160 @@ public sealed class ToolbarVisualTests
     });
 
     [Theory]
+    [InlineData("zh-CN", false)]
+    [InlineData("en-US", false)]
+    [InlineData("zh-CN", true)]
+    [InlineData("en-US", true)]
+    public Task CacheWarningStaysVisibleWithASelection(string language, bool pending) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        var slot = new WindowsSecret("recent warning test", new Uri($"https://example.invalid/{Guid.NewGuid():N}"));
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var history = new RecentImages();
+            history.Configure(true, 3);
+            history.Restore([
+                new(new Whiteboard(480, 280, false).Create(), new(2026, 12, 30, 9, 31, 0)) { Name = "Sample A" },
+                new(new Whiteboard(280, 480, true).Create(), new(2026, 12, 30, 9, 30, 0)) { Name = "Sample B" }
+            ]);
+            var cache = new AutoHistory(slot);
+            if (pending)
+            {
+                cache.EnableOrMove(folder.FullName, history.Entries.ToArray(), history.Limit, default);
+                Assert.Throws<OperationCanceledException>(() => cache.Save([], history.Limit, new(true)));
+            }
+            else
+            {
+                slot.Store("{");
+                Assert.ThrowsAny<System.Text.Json.JsonException>(() => cache.Open(default));
+            }
+
+            var gallery = new RecentWindow(history, automatic: cache)
+            {
+                Width = 540, Height = 480, UseLayoutRounding = true, ConfirmAction = _ => true,
+                FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14
+            };
+            try
+            {
+                bool dark = pending == (language == "zh-CN");
+                ApplyTheme(gallery, dark);
+                ApplyDialogStyles(gallery);
+                gallery.SetResourceReference(Control.ForegroundProperty, "Ink");
+                gallery.Panel.SetResourceReference(Panel.BackgroundProperty, "CanvasBrush");
+                gallery.Show();
+                gallery.UpdateLayout();
+                Assert.False(gallery.StorageState.IsVisible);
+                SaveBitmap(GalleryFrame(gallery.Panel, 1.25), $"history-{(pending ? "pending" : "failed")}-{language}-540", dark);
+
+                string expected = pending ? Pinora.App.Ui.CacheUnsaved : Pinora.App.Ui.AutoHistoryFailure;
+                void CheckSelection()
+                {
+                    gallery.UpdateLayout();
+                    var warning = Assert.Single(Labels(gallery.Panel), label => label.IsVisible && label.Text == expected);
+                    Assert.False(gallery.HeaderScroll.IsAncestorOf(warning));
+                    Assert.False(warning.Focusable);
+                    Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(warning));
+                    Assert.Equal(expected, AutomationProperties.GetHelpText(gallery.Keep));
+                    Assert.Equal(expected, gallery.Limit.ToolTip);
+                    Assert.Equal(TextWrapping.Wrap, warning.TextWrapping);
+                    var start = warning.TranslatePoint(default, gallery.Panel);
+                    double edge = gallery.HeaderScroll.TranslatePoint(default, gallery.Panel).Y;
+                    Assert.InRange(start.X, -1, gallery.Panel.ActualWidth - warning.ActualWidth + 1);
+                    Assert.InRange(start.Y, -1, edge - warning.ActualHeight + 1);
+                    Assert.True(warning.ActualHeight >= warning.FontSize && gallery.HeaderScroll.ActualHeight >= 40);
+                    Assert.False(gallery.EmptyState.IsVisible);
+                    Assert.True(gallery.Viewport.ActualHeight >= 40 && gallery.UseSelection.IsVisible);
+                    Assert.Same(Assert.IsType<RecentImage>(gallery.List.SelectedItem).Image, gallery.Preview.Source);
+                }
+
+                void CheckInHeader(FrameworkElement item)
+                {
+                    var scroll = gallery.HeaderScroll;
+                    var start = item.TranslatePoint(default, scroll);
+                    Assert.InRange(start.Y, -1, scroll.ViewportHeight - item.ActualHeight + 1);
+                }
+
+                void CheckCompact()
+                {
+                    CheckSelection();
+                    CheckInHeader(gallery.Filters);
+                    Assert.True(gallery.StorageRow.TranslatePoint(default, gallery.HeaderScroll).Y >=
+                        gallery.HeaderScroll.ViewportHeight - 1);
+                    Assert.True(gallery.EntryName.ActualWidth >= 80);
+                }
+
+                CheckCompact();
+                gallery.EntryName.Text = "Draft";
+                Assert.True(gallery.Limit.Focus());
+                gallery.UpdateLayout();
+                CheckInHeader(gallery.Limit);
+                Assert.True(gallery.Limit.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+                Assert.Same(gallery.Clear, Keyboard.FocusedElement);
+                CheckSelection();
+                CheckInHeader(gallery.Clear);
+                Assert.True(gallery.Clear.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous)));
+                Assert.Same(gallery.Limit, Keyboard.FocusedElement);
+                Assert.True(gallery.EntryName.Focus());
+                gallery.HeaderScroll.ScrollToBottom();
+                CheckSelection();
+                Assert.True(gallery.HeaderScroll.VerticalOffset > 0);
+                Assert.Same(gallery.EntryName, Keyboard.FocusedElement);
+                Assert.Equal("Draft", gallery.EntryName.Text);
+                gallery.Width = 960;
+                gallery.Height = 650;
+                gallery.UpdateLayout();
+                gallery.HeaderScroll.ScrollToTop();
+                CheckSelection();
+                CheckInHeader(gallery.Filters);
+                CheckInHeader(gallery.StorageRow);
+                Assert.Equal("Draft", gallery.EntryName.Text);
+                Assert.Same(gallery.EntryName, Keyboard.FocusedElement);
+                gallery.Width = 540;
+                gallery.Height = 480;
+                CheckCompact();
+                gallery.List.SelectAll();
+                Assert.Equal(2, gallery.List.SelectedItems.Count);
+                CheckSelection();
+                gallery.List.UnselectAll();
+                Assert.True(gallery.EmptyState.IsVisible);
+                Assert.DoesNotContain(Labels(gallery.Panel), label => label.IsVisible && label.Text == expected);
+                gallery.Query.Text = "no match";
+                gallery.UpdateLayout();
+                Assert.True(gallery.ResetEmpty.IsVisible);
+                Assert.Contains(Pinora.App.Ui.Chinese ? "暂存目录" : "cache folder", gallery.EmptyHint.Text);
+                if (!pending) Assert.Contains(Pinora.App.Ui.Chinese ? "重启 Pinora" : "restart Pinora", gallery.EmptyHint.Text);
+                Assert.False(gallery.StorageState.IsVisible);
+                SaveBitmap(GalleryFrame(gallery.Panel, 1.25), $"history-empty-{(pending ? "pending" : "failed")}-{language}-540", dark);
+                var host = Assert.IsType<Grid>(gallery.EmptyState.Parent);
+                var reset = gallery.ResetEmpty.TranslatePoint(default, host);
+                Assert.InRange(reset.Y, 0, host.ActualHeight - gallery.ResetEmpty.ActualHeight + 1);
+                Assert.True(gallery.Empty.TranslatePoint(default, host).Y >= -1);
+                gallery.ResetEmpty.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                CheckSelection();
+                gallery.ToggleAuto.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                StaThread.Until(() => gallery.Panel.IsEnabled);
+                gallery.UpdateLayout();
+                Assert.False(cache.PendingSave || cache.Failed || cache.Enabled);
+                Assert.Equal(double.PositiveInfinity, gallery.HeaderScroll.MaxHeight);
+                Assert.True(gallery.StorageNotice.IsVisible);
+                Assert.True(gallery.Status.IsVisible);
+                Assert.Equal(pending ? Pinora.App.Ui.Done : Pinora.App.Ui.Chinese ? "旧暂存文件可能仍在原目录。" :
+                    "The previous cache may remain in its old folder.", gallery.Status.Text);
+                Assert.DoesNotContain(Labels(gallery.Panel), label => label.IsVisible && label.Text == expected);
+                Assert.Equal(2, history.Entries.Count);
+            }
+            finally { gallery.Close(); }
+        }
+        finally
+        {
+            try { slot.Forget(); }
+            finally { folder.Delete(true); }
+        }
+    });
+
+    [Theory]
     [InlineData("zh-CN", 540, false)]
     [InlineData("en-US", 540, true)]
     [InlineData("zh-CN", 960, true)]
@@ -122,6 +276,7 @@ public sealed class ToolbarVisualTests
         try
         {
             ApplyTheme(gallery, dark);
+            ApplyDialogStyles(gallery);
             gallery.SetResourceReference(Control.ForegroundProperty, "Ink");
             gallery.Panel.SetResourceReference(Panel.BackgroundProperty, "CanvasBrush");
             gallery.Show();

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using Pinora.App;
@@ -77,6 +78,96 @@ public sealed class RecentReplacementTests
                     Assert.Equal(original, history.Entries);
                     Assert.Equal("visible", gallery.Query.Text);
                     Assert.Equal(encrypted, File.ReadAllBytes(file));
+                }
+            }
+            finally { gallery.Close(); }
+        }
+        finally
+        {
+            try { slot.Forget(); }
+            finally { folder.Delete(true); }
+        }
+    });
+
+    [Theory]
+    [InlineData("zh-CN", true)]
+    [InlineData("en-US", true)]
+    [InlineData("zh-CN", false)]
+    [InlineData("en-US", false)]
+    public Task DeclinedRemovalReportsCacheProblemsAndPreservesDraft(string locale, bool pending) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+        var history = History();
+        var original = history.Entries.ToArray();
+        long revision = history.Revision;
+        var slot = new WindowsSecret("recent removal test", new Uri($"https://example.invalid/{Guid.NewGuid():N}"));
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cache = new AutoHistory(slot);
+            Assert.True(cache.EnableOrMove(folder.FullName, original, history.Limit, default));
+            string file = Assert.Single(folder.GetFiles()).FullName;
+            if (pending)
+                Assert.Throws<OperationCanceledException>(() => cache.Save([], history.Limit, new(true)));
+            else
+            {
+                File.WriteAllBytes(file, [1, 2, 3]);
+                cache = new AutoHistory(slot);
+                Assert.Throws<CryptographicException>(() => cache.Open(default));
+            }
+            var bytes = File.ReadAllBytes(file);
+            var prompts = new List<string>();
+            var gallery = new RecentWindow(history, automatic: cache)
+            {
+                ConfirmAction = text => { prompts.Add(text); return false; }
+            };
+            try
+            {
+                gallery.Show();
+                gallery.Query.Text = "i";
+                gallery.Sort.SelectedIndex = 1;
+                Assert.Equal(2, gallery.List.Items.Count);
+                Assert.True(gallery.EntryName.IsEnabled);
+                gallery.EntryName.Text = "private draft";
+                int reads = 0;
+                Decline(() => gallery.Clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+                Decline(() => gallery.Limit.SelectedItem = 1);
+                foreach (bool importing in new[] { false, true })
+                    Decline(() => Replace(gallery, importing, _ => { reads++; return []; }));
+                gallery.List.SelectAll();
+                Decline(() => gallery.Remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+
+                void Decline(Action request)
+                {
+                    var selected = gallery.List.SelectedItems.Cast<RecentImage>().ToArray();
+                    string draft = gallery.EntryName.Text;
+                    prompts.Clear();
+                    request();
+                    string prompt = Assert.Single(prompts);
+                    Assert.Contains(pending ? Ui.CacheUnsaved : Ui.AutoHistoryFailure, prompt);
+                    if (!pending)
+                    {
+                        Assert.Contains(Ui.Chinese ? "磁盘" : "disk", prompt);
+                        Assert.Contains(Ui.Chinese ? "原暂存目录" : "original folder", prompt);
+                        Assert.Contains(Ui.Chinese ? "重启 Pinora" : "restart Pinora", prompt);
+                    }
+                    Assert.DoesNotContain(Ui.Chinese ? "自动暂存也会同步更新" : "The automatic cache will also be updated", prompt);
+                    Assert.Contains(Ui.Chinese ? "已保存的文件、手动快照、贴图和剪贴板不受影响" :
+                        "Saved files, manual snapshots, pins and the clipboard are unaffected", prompt);
+                    Assert.DoesNotContain(folder.FullName, prompt);
+                    foreach (var item in original) Assert.DoesNotContain(item.Name, prompt);
+                    Assert.DoesNotContain("private draft", prompt);
+                    Assert.Equal(0, reads);
+                    Assert.Equal((pending, !pending), (cache.PendingSave, cache.Failed));
+                    Assert.Equal(bytes, File.ReadAllBytes(file));
+                    Assert.Equal(original, history.Entries);
+                    Assert.Equal(revision, history.Revision);
+                    Assert.Equal(4, history.Limit);
+                    Assert.Equal(history.Limit, gallery.Limit.SelectedItem);
+                    Assert.Equal("i", gallery.Query.Text);
+                    Assert.Equal(1, gallery.Sort.SelectedIndex);
+                    Assert.Equal(selected, gallery.List.SelectedItems.Cast<RecentImage>());
+                    Assert.Equal(draft, gallery.EntryName.Text);
                 }
             }
             finally { gallery.Close(); }
