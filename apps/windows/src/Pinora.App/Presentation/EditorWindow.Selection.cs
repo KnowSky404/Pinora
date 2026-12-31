@@ -39,6 +39,9 @@ public partial class EditorWindow
             PreviewStyle();
         };
         EditWidth.ValueChanged += (_, _) => PreviewStyle();
+        EditEffectSize.ValueChanged += (_, _) => UpdateHistoryButtons();
+        EditEllipse.Checked += (_, _) => UpdateHistoryButtons();
+        EditEllipse.Unchecked += (_, _) => UpdateHistoryButtons();
         TrackComposition(EditText);
         EditText.GotKeyboardFocus += (_, _) => UpdateCompletionHint();
         EditText.LostKeyboardFocus += (_, _) => UpdateCompletionHint();
@@ -177,6 +180,7 @@ public partial class EditorWindow
         {
             ApplyEdit.IsEnabled = false;
             Status.Text = Ui.InvalidHexColor;
+            UpdateHistoryButtons();
             return;
         }
         try
@@ -202,6 +206,7 @@ public partial class EditorWindow
             ApplyEdit.IsEnabled = false;
             Status.Text = error.Message;
         }
+        UpdateHistoryButtons();
         surface.Refresh();
     }
 
@@ -283,14 +288,20 @@ public partial class EditorWindow
             Status.Text = "";
             surface.Focus();
         }
+        UpdateHistoryButtons();
         surface.Refresh();
     }
 
+    private bool HasSelectionDraft => surface.Draft != null || UnappliedEffect != null ||
+        (surface.Selected != null && !ApplyEdit.IsEnabled);
+
     private void History(bool forward)
     {
+        // Redo must never act as "discard changes", including when invoked by a shortcut.
+        if (forward && !CanRedoAnnotation) return;
         if (!CommitCanvasInput()) return;
         if (HasPolylineDraft) { if (!forward) RemoveVertex(); return; }
-        bool discard = surface.Draft != null || UnappliedEffect != null || !ApplyEdit.IsEnabled;
+        bool discard = HasSelectionDraft;
         ClearSelection();
         if (discard) return;
         if (forward) Layer.Redo();
