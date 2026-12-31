@@ -9,6 +9,6 @@
 | H3 Enter 和空格尊重按钮焦点，组合和重复不激活，保留 Tab 与反向导航 | X | X | 0 | 0 |
 | H4 拖选中禁止输出，切图才重置裁剪，Ctrl+A 恢复整图，Esc 返回原选区 | X | 0 | X | X |
 
-先处理默认键、焦点和重复，再按回放自身的键位触发动作。在未聚焦按钮时，Enter 仍复制当前范围。逗号与句号翻页，E 编辑，O 本地识别，B 扫码。普通截图的 Enter 偏好、滚动截图和 F7 快照与这里的回放各自独立。保持历史、文件、剪贴板、安装与系统热键路径不变。
+先处理默认键、焦点和重复，再按回放自身的键位触发动作。H1、H3 覆盖先抬起 Ctrl 但仍按着动作键的顺序。完全松开后才接受新按键。在未聚焦按钮时，Enter 仍复制当前范围。逗号与句号翻页，E 编辑，O 本地识别，B 扫码。普通截图的 Enter 偏好、滚动截图和 F7 快照与这里的回放各自独立。保持历史、文件、剪贴板、安装与系统热键路径不变。
 
-High Priestess 只读核对现有路径。Magician 在 pinora-replay-keys 的 task/replay-output-keys 独占 HistoryReplay 和 HistoryReplayShortcutTests。先提交旧版对照测试，再交接最小修复。Emperor 在 pinora-main 负责版本、文档、集成和验证，合入后向 develop 单独同步。Justice 独立只读核对本地及远端最终 HEAD。测试只用合成图片和测试线程的修饰键状态，检查窗口动作及裁剪。实际文件、剪贴板、键盘和设备另验。
+High Priestess 只读核对现有路径。Magician 在 pinora-replay-keys 的 task/replay-output-keys 独占 HistoryReplay 和 HistoryReplayShortcutTests。先提交旧版对照测试，再交接最小修复。交接后 Emperor 在 pinora-main 增加按键抬起保护与逐像素验证，负责版本、文档、集成和验证，合入后向 develop 单独同步。Justice 独立只读核对本地及远端最终 HEAD。测试只用合成图片和测试线程的修饰键状态，检查窗口动作及裁剪。实际文件、剪贴板、键盘和设备另验。
