@@ -45,7 +45,7 @@ internal partial class RemoteWindow : Window
         {
             Picture.Visibility = Visibility.Collapsed;
             Input.Text = text;
-            Notice.Text = TransferSummary.Translation(Input.Text);
+            UpdateTranslation(Input.Text);
         }
         var kind = image == null ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr;
         var commands = new WrapPanel();
@@ -87,10 +87,17 @@ internal partial class RemoteWindow : Window
             Result.SelectionLength > 0 ? Ui.CopySelection : Ui.CopyAllResults;
         Input.TextChanged += (_, _) =>
         {
-            if (image == null) Notice.Text = TransferSummary.Translation(Input.Text);
+            if (image == null && current == null) UpdateTranslation(Input.Text);
             InvalidateResult();
         };
         Closed += (_, _) => { closed = true; current?.Cancel(); Secret.Clear(); };
+    }
+
+    private bool UpdateTranslation(string text)
+    {
+        Notice.Text = TransferSummary.Translation(text, out bool valid);
+        Send.IsEnabled = valid;
+        return valid;
     }
 
     private void InvalidateResult()
@@ -119,12 +126,14 @@ internal partial class RemoteWindow : Window
         Func<RemoteProxy>? readProxy = null, Func<string, bool>? confirm = null)
     {
         if (closed || current != null || !IsEnabled) return;
+        bool sending = action == "Send";
+        string text = sending && image == null ? Input.Text : "";
+        if (sending && image == null && !UpdateTranslation(text)) return;
         using var cts = new CancellationTokenSource();
         current = cts;
         var token = cts.Token;
         string notice = Notice.Text;
         bool testing = action == "Test";
-        bool sending = action == "Send";
         long started = 0;
         var stage = image == null
             ? testing ? RemoteStage.TranslationSample : RemoteStage.Translation
@@ -145,7 +154,6 @@ internal partial class RemoteWindow : Window
             if (transport != null && (!testing || saved)) throw new InvalidOperationException();
             string key = Secret.Password;
             string model = Model.Text.Trim(), target = (string)Target.SelectedItem;
-            string text = sending && image == null ? Input.Text : "";
             if (submission != null)
             {
                 Options.IsEnabled = Send.IsEnabled = false;
@@ -264,13 +272,15 @@ internal partial class RemoteWindow : Window
             submission?.Stop();
             Picture.Source = image;
             if (testing && reviewedRevision != revision)
-            {
-                Notice.Text = image == null ? TransferSummary.Translation(Input.Text) : notice;
                 Status.Text = Ui.CheckTheServiceAndContentBefore;
-            }
-            else Notice.Text = notice;
             current = null;
-            Options.IsEnabled = Send.IsEnabled = true;
+            if (image == null) UpdateTranslation(Input.Text);
+            else
+            {
+                Notice.Text = notice;
+                Send.IsEnabled = true;
+            }
+            Options.IsEnabled = true;
             Input.IsReadOnly = Cancel.IsEnabled = false;
         }
     }

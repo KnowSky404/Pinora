@@ -36,6 +36,13 @@ internal static class ModelClient
         "French", "German", "Spanish", "Russian"
     ];
     private const int ResponseLimit = 1024 * 1024;
+    internal const int TranslationByteLimit = 32 * 1024;
+
+    internal static bool ValidSource(string source, out int bytes)
+    {
+        bytes = Encoding.UTF8.GetByteCount(source.AsSpan());
+        return bytes <= TranslationByteLimit && !string.IsNullOrWhiteSpace(source);
+    }
 
     public static async Task<string> Translate(int port, string model, string source, string target,
         CancellationToken token, HttpMessageHandler? transport = null)
@@ -43,8 +50,7 @@ internal static class ModelClient
         token.ThrowIfCancellationRequested();
         if (port is < 1 or > 65535 || string.IsNullOrWhiteSpace(model) ||
             Encoding.UTF8.GetByteCount(model) > 192 || model.Any(char.IsControl) ||
-            !Targets.Contains(target, StringComparer.Ordinal) || string.IsNullOrWhiteSpace(source) ||
-            Encoding.UTF8.GetByteCount(source) > 32 * 1024)
+            !Targets.Contains(target, StringComparer.Ordinal) || !ValidSource(source, out _))
             throw new ArgumentException("Invalid local translation input.");
 
         var uri = new UriBuilder(Uri.UriSchemeHttp, IPAddress.Loopback.ToString(), port, "/v1/chat/completions").Uri;
@@ -78,8 +84,8 @@ internal static class ModelClient
             throw new ArgumentException();
         if (png == null)
         {
-            if (!Targets.Contains(target, StringComparer.Ordinal) || string.IsNullOrWhiteSpace(source) ||
-                Encoding.UTF8.GetByteCount(source) > 32 * 1024) throw new ArgumentException();
+            if (!Targets.Contains(target, StringComparer.Ordinal) || !ValidSource(source, out _))
+                throw new ArgumentException();
             return Send(endpoint.Chat, key, Translation(model, source, target), ServiceKind.RemoteTranslation,
                 token, transport, submission, route);
         }

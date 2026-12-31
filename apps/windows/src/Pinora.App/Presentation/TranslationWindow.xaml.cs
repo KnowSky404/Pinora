@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -60,12 +59,13 @@ internal partial class TranslationWindow : Window
 
     private void UpdateSource()
     {
-        int bytes = Encoding.UTF8.GetByteCount(Input.Text);
-        Bytes.Text = Ui.Chinese ? $"{bytes} / 32768 字节" : $"{bytes} / 32768 bytes";
-        Bytes.SetResourceReference(TextBlock.ForegroundProperty, bytes > 32768 ? "Warning" : "Muted");
+        bool valid = ModelClient.ValidSource(Input.Text, out int bytes);
+        string count = $"{bytes} / {ModelClient.TranslationByteLimit}";
+        Bytes.Text = Ui.Chinese ? $"{count} 字节" : $"{count} bytes";
+        Bytes.SetResourceReference(TextBlock.ForegroundProperty, bytes > ModelClient.TranslationByteLimit ? "Warning" : "Muted");
         CopySource.IsEnabled = bytes > 0;
         if (current == null)
-            Send.IsEnabled = bytes is > 0 and <= 32768 && !string.IsNullOrWhiteSpace(Input.Text);
+            Send.IsEnabled = valid;
     }
 
     private void UpdateCopyLabels()
