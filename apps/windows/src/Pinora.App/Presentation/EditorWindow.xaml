@@ -88,7 +88,7 @@
                     </StackPanel>
                 </Border>
                 <StackPanel x:Name="SelectionSlot" Visibility="Collapsed" Margin="5,0">
-                    <Border x:Name="SelectionHint" MinHeight="40" TextElement.FontSize="12" ToolTip="{x:Static ui:Ui.EditMark}">
+                    <Border x:Name="SelectionHint" MinHeight="40" TextElement.FontSize="12">
                         <TextBlock Text="{x:Static ui:Ui.PickMark}" VerticalAlignment="Center" TextAlignment="Center"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
                     </Border>

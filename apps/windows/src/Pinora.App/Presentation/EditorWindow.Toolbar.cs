@@ -13,11 +13,24 @@ namespace Pinora.App.Presentation;
 public partial class EditorWindow
 {
     private readonly ToolbarLayout toolbarLayout;
+    private readonly string? captureShortcut, pinShortcut;
     private readonly Dictionary<string, ButtonBase> toolbarActions = [];
     private readonly Dictionary<Button, IReadOnlyList<ToolbarGroup>> launchers = [];
     private double expandedToolbarWidth;
     private bool compactToolbar;
     internal ContextMenu AnnotationMenu { get; } = new() { Placement = PlacementMode.Bottom };
+
+    internal string DisplayShortcut(string commandId) =>
+        AutomationProperties.GetAcceleratorKey(toolbarActions[commandId]);
+
+    // A saved global binding may win before the editor receives the key.
+    private void ApplyShortcut(Button button, string glyph, string label, params string[] shortcuts)
+    {
+        var available = shortcuts.Where(key => key != captureShortcut && key != pinShortcut).ToArray();
+        if (available.Length > 0) label += $" ({string.Join(" / ", available)})";
+        CommandIcon.ApplyAction(button, glyph, label);
+        AutomationProperties.SetAcceleratorKey(button, available.FirstOrDefault() ?? "");
+    }
 
     private void InitializeToolbar()
     {
@@ -46,22 +59,10 @@ public partial class EditorWindow
         foreach (var command in ToolbarRegistry.Commands.Where(c => c.IsDrawing))
             toolbarActions.Add(command.Id, ToolButton(Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(command.Id))));
         foreach (var (id, button) in toolbarActions)
-        {
             if (button is Button) AutomationProperties.SetAutomationId(button, $"AnnotationAction-{id}");
-            // Escape can cancel a draft or a selection without exiting the editor.
-            AutomationProperties.SetAcceleratorKey(button, id switch
-            {
-                "tools-toggle" => "E",
-                "select" => "V",
-                "undo" => "Ctrl+Z",
-                "redo" => "Ctrl+Y",
-                "copy" => "Ctrl+C",
-                "pin" => "Ctrl+T",
-                "save" => "Ctrl+S",
-                "quick-save" => "Ctrl+Shift+S",
-                _ => ""
-            });
-        }
+        // Escape can cancel a draft or a selection without exiting the editor.
+        AutomationProperties.SetAcceleratorKey(toolsToggle, "E");
+        AutomationProperties.SetAcceleratorKey(SelectButton, "V");
 
         ProjectToolbar();
         SizeChanged += (_, _) =>

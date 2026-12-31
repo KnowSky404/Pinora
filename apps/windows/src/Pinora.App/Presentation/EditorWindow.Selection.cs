@@ -19,7 +19,10 @@ public partial class EditorWindow
 
     private void InitializeSelection()
     {
-        CommandIcon.ApplyAction(DuplicateMark, "\uE8C8", Ui.Chinese ? "创建标注副本 (Ctrl+D)" : "Duplicate annotation (Ctrl+D)");
+        ApplyShortcut(DuplicateMark, "\uE8C8", Ui.Chinese ? "创建标注副本" : "Duplicate annotation", "Ctrl+D");
+        string help = Ui.EditMarkHelp(AutomationProperties.GetAcceleratorKey(DuplicateMark));
+        SelectionHint.ToolTip = help;
+        AutomationProperties.SetHelpText(SelectionHint, help);
         DuplicateMark.Click += (_, _) => DuplicateSelection();
         CommandIcon.ApplyAction(DeleteMark, "\uE74D", Ui.DeleteMark);
         CommandIcon.ApplyAction(CancelEdit, "\uE711", $"{Ui.Cancel} (Esc)");
@@ -132,7 +135,7 @@ public partial class EditorWindow
         Status.Text = mark.Tool == MarkTool.Magnify
             ? (Ui.Chinese ? "拖动放大框或用方向键移动，松开后重新取样。" : "Drag the lens or use arrow keys to resample at a new position.")
             : style == null ? Ui.FixedEffect : "";
-        string help = style == null ? Status.Text : Ui.EditMark;
+        string help = style == null ? Status.Text : AutomationProperties.GetHelpText(SelectionHint);
         SelectionBar.ToolTip = help;
         AutomationProperties.SetHelpText(SelectionBar, help);
         surface.Refresh();

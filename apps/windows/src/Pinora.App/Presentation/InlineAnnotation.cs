@@ -321,7 +321,9 @@ public partial class EditorWindow
         }
         if (pin)
         {
-            CommandIcon.ApplyAction(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Enter / Ctrl+T)" : "Apply to pin (Enter / Ctrl+T)");
+            string apply = Ui.Chinese ? "应用到当前贴图" : "Apply to pin";
+            string keys = DisplayShortcut("pin") is { Length: > 0 } key ? $"Enter / {key}" : "Enter";
+            CommandIcon.ApplyAction(PinCommand, "\uE73E", $"{apply} ({keys})");
             CopyCommand.ClearValue(StyleProperty);
             CopyCommand.BorderThickness = new Thickness(0);
             CopyCommand.Margin = new Thickness(1);
