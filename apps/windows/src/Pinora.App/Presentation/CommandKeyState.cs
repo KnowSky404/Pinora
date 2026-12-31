@@ -42,7 +42,7 @@ internal sealed class CommandKeyState
     {
         var key = ShortcutKeys.EventKey(e);
         if (key is Key.Enter or Key.Space or Key.Escape or Key.C or Key.E or Key.S or Key.Q or Key.P or Key.T
-            or Key.O or Key.B or Key.L or Key.Delete or Key.Back)
+            or Key.O or Key.B or Key.L or Key.F2 or Key.Delete or Key.Back)
         {
             // A routed command without a physical key-down has no matching key-up.
             if (e.IsDown && !held.Add(key)) return true;

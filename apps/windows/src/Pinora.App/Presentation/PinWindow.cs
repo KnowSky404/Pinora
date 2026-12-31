@@ -300,7 +300,7 @@ internal sealed partial class PinWindow : Window
             ToggleLoupe();
         else if (key == Key.F2 && probing)
         {
-            if (!e.IsRepeat && ReadyForOutput())
+            if (!repeat && ReadyForOutput())
                 Probe(manager.CopyText);
         }
         else if (key == Key.F3 && probing)
