@@ -127,15 +127,21 @@ public sealed class ExportEscapeTests
         });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task OnlyAFreshCanvasEscapeDiscardsPolyline(bool inline) => Check(inline, (editor, canvas, outputs) =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task OnlyAFreshCanvasEscapeDiscardsPolyline(bool inline, bool ink) => Check(inline, (editor, canvas, outputs) =>
     {
         editor.ToolButton(MarkTool.Polyline).IsChecked = true;
         Point[] vertices = [new(10, 40), new(90, 40), new(90, 120)];
         foreach (var point in vertices) editor.Vertex(point, false);
-        OpenExport(editor);
-        editor.Matte.FocusInput();
+        if (ink) FocusInk(editor);
+        else
+        {
+            OpenExport(editor);
+            editor.Matte.FocusInput();
+        }
         var input = Assert.IsType<TextBox>(Keyboard.FocusedElement);
         Assert.True(Escape(input).Handled);
         Assert.Equal(vertices, canvas.Preview?.Points);
@@ -358,8 +364,10 @@ public sealed class ExportEscapeTests
         Assert.Empty(outputs);
     });
 
-    [Fact]
-    public Task InkEscapeWaitsForCompositionAndPicker() => Check(false, (editor, canvas, outputs) =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task InkEscapeWaitsForCompositionAndPicker(bool inline) => Check(inline, (editor, canvas, outputs) =>
     {
         editor.ToolButton(MarkTool.Line).IsChecked = true;
         FocusInk(editor);
