@@ -33,6 +33,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [最近图片空状态与存储提示 V1–V4](../specs/features/windows-recent-empty-state.md) 用双语空状态说明如何看到下一张图片，区分关闭窗口和停用记录，优先提示自动暂存异常。
+
 - Alpha.10 同步 [RC.5 先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)，检查跨窗口长按、贴图原文和图库移除。
 
 - Alpha.10 [从最近图片连续识别文字 O1–O4](../specs/features/windows-recent-ocr-return.md) 关闭本机识别后继续查看同一图库，保留筛选、名称草稿和预览位置。
