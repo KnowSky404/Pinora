@@ -113,7 +113,18 @@
                     <Grid>
                         <Grid.Resources>
                             <DataTemplate x:Key="WrappingCaption">
-                                <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                                            <Style.Triggers>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </DataTemplate>
                             <Style TargetType="CheckBox">
                                 <Setter Property="ContentTemplate" Value="{StaticResource WrappingCaption}"/>

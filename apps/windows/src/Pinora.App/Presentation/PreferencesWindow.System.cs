@@ -66,8 +66,8 @@ public partial class PreferencesWindow
     private static string ChannelDescription(bool preview, bool canChoose)
     {
         if (preview)
-            return Ui.Chinese ? "这里只筛选手动检查的结果，保存后记住选择。选「仅正式版」后仍在使用 Pinora 预览版。不会自动安装或迁移数据。"
-                : "This filters manual update checks. Save to remember your choice. Choosing “Stable only” keeps you on Pinora Preview. Nothing is installed or migrated automatically.";
+            return Ui.Chinese ? "选「仅正式版」后仍在使用 Pinora 预览版。保存后记住手动检查的范围，不会自动安装或迁移数据。"
+                : "“Stable only” keeps you on Pinora Preview. Save to remember this filter for manual checks. No automatic installs or data transfers.";
         return canChoose
             ? Ui.Chinese ? "按所选渠道手动检查，保存后记住选择。不会自动安装或降级。"
                 : "Check the selected channels manually. Save to remember your choice. No automatic installs or downgrades."

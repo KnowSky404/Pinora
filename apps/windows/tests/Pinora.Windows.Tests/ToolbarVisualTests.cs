@@ -285,8 +285,11 @@ public sealed class ToolbarVisualTests
             foreach (ListBoxItem item in window.Navigation.Items)
             {
                 Assert.True(item.IsVisible && item.ActualHeight > 0);
-                Assert.True(item.TranslatePoint(new(0, item.ActualHeight), sidebar).Y <= sidebar.ActualHeight);
+                var position = item.TranslatePoint(default, window.Navigation);
+                Assert.InRange(position.Y, -1, window.Navigation.ActualHeight - item.ActualHeight + 1);
             }
+            var shortcutTitle = Assert.Single(Labels(window.PageScroll), item => item.IsVisible && item.Text == Pinora.App.Ui.GlobalShortcut);
+            Assert.Same(window.Resources["Ink"], shortcutTitle.Foreground);
             SaveSample(content, $"settings-{language}-{width}", dark, 1.25);
             window.ShowAbout();
             StaThread.Until(() => window.CheckUpdate.IsEnabled);
@@ -296,10 +299,23 @@ public sealed class ToolbarVisualTests
             Assert.Equal(0, requests);
             Assert.Equal(preview, window.PreviewEdition.IsVisible);
             Assert.Equal(window.ChannelHint.Text, AutomationProperties.GetHelpText(window.ChannelChoice));
-            Assert.Equal(preview, window.ChannelHint.Text.Contains(zh ? "仍在使用 Pinora 预览版" : "keeps you on Pinora Preview"));
+            if (preview)
+                Assert.StartsWith(zh ? "选「仅正式版」后仍在使用 Pinora 预览版。" : "“Stable only” keeps you on Pinora Preview.",
+                    window.ChannelHint.Text);
+            var channelTitle = Assert.Single(Labels(window.ChannelCaption), item => item.Text == (string)window.ChannelCaption.Content);
+            var logTitle = Assert.Single(Labels(window.RecordLog), item => item.Text == (string)window.RecordLog.Content);
+            Assert.Same(window.Resources["Ink"], channelTitle.Foreground);
+            Assert.Same(window.Resources["Ink"], logTitle.Foreground);
             Assert.Equal(0, window.PageScroll.ScrollableWidth);
             Assert.Empty(window.UpdateStatus.Text);
             SaveSample(content, $"updates-{language}-{width}", dark, 1.25);
+            window.ChannelHint.BringIntoView();
+            window.UpdateLayout();
+            double y = window.ChannelHint.TranslatePoint(default, window.PageScroll).Y;
+            Assert.InRange(y, -1, window.PageScroll.ActualHeight - window.ChannelHint.ActualHeight + 1);
+            window.Resources["Ink"] = Appearance.ContrastBrush("Ink");
+            Assert.Same(SystemColors.WindowTextBrush, channelTitle.Foreground);
+            Assert.Same(SystemColors.WindowTextBrush, logTitle.Foreground);
             window.Resources["Muted"] = Appearance.ContrastBrush("Muted");
             Assert.Same(SystemColors.WindowTextBrush, window.PreviewEdition.Foreground);
             Assert.Same(SystemColors.WindowTextBrush, window.ChannelHint.Foreground);
@@ -334,15 +350,15 @@ public sealed class ToolbarVisualTests
             Assert.InRange(right, 0, left + 0.5);
             Assert.InRange(left + keys.ActualWidth, 1, command.ActualWidth + 1);
         }
+    }
 
-        static IEnumerable<TextBlock> Labels(DependencyObject parent)
+    private static IEnumerable<TextBlock> Labels(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-            {
-                var child = VisualTreeHelper.GetChild(parent, i);
-                if (child is TextBlock block) yield return block;
-                else foreach (var label in Labels(child)) yield return label;
-            }
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is TextBlock block) yield return block;
+            else foreach (var label in Labels(child)) yield return label;
         }
     }
 
