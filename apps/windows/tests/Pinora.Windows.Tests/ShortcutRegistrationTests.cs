@@ -120,13 +120,19 @@ public sealed class ShortcutRegistrationTests
         finally { if (window.IsVisible) window.Close(); }
     });
 
-    [Fact]
-    public Task ANewRegistrationFailureReplacesTheEarlierSaveMessage() => StaThread.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ANewRegistrationFailureReplacesTheEarlierSaveMessage(bool fileError) => StaThread.Run(() =>
     {
         int attempts = 0;
         var window = new PreferencesWindow(new(), draft =>
         {
-            if (++attempts == 1) throw new InvalidOperationException();
+            if (++attempts == 1)
+            {
+                if (fileError) throw new System.IO.IOException();
+                throw new InvalidOperationException();
+            }
             if (attempts == 2)
                 throw new ShortcutRegistrationException(ShortcutTarget.PinClipboard, draft.PinShortcut!.ToString());
         });
@@ -136,12 +142,18 @@ public sealed class ShortcutRegistrationTests
             window.PinKey.SelectedItem = CaptureShortcut.Digit(6);
             window.OutputPage.IsSelected = true;
             Save(window);
-            Assert.Equal(Ui.CouldNotApplySettings, window.Status.Text);
+            if (fileError)
+            {
+                Assert.True(window.Notice.IsVisible);
+                Assert.Equal(Ui.UnableToSaveCheckPermissionsAnd, window.NoticeText.Text);
+            }
+            else Assert.Equal(Ui.CouldNotApplySettings, window.Status.Text);
             Save(window);
             Assert.Same(window.PinKey, Keyboard.FocusedElement);
             Assert.Contains("Ctrl+Shift+6", window.Status.Text);
             Assert.DoesNotContain(Ui.CouldNotApplySettings, window.Status.Text);
-            Assert.NotEqual(Ui.CouldNotApplySettings, window.NoticeText.Text);
+            Assert.False(window.Notice.IsVisible);
+            Assert.Empty(window.NoticeText.Text);
             Save(window);
             Assert.Equal(3, attempts);
             Assert.False(window.IsVisible);
@@ -178,6 +190,12 @@ public sealed class ShortcutRegistrationTests
                 Assert.Contains(Ui.Chinese ? "远程发送已暂停" : "Sending paused", window.NoticeText.Text);
                 Assert.True(slots.Values.ContainsKey(RemoteSlot.Pending));
                 Assert.Empty(window.Status.Text);
+                string warning = window.NoticeText.Text;
+                window.PinKey.SelectedItem = window.Shortcut.SelectedItem;
+                Save(window);
+                Assert.Equal(Ui.UseDifferentShortcutsForCaptureAnd, window.Status.Text);
+                Assert.True(window.Notice.IsVisible);
+                Assert.Equal(warning, window.NoticeText.Text);
             }
             else
             {

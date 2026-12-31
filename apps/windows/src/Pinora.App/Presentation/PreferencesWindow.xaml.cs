@@ -381,6 +381,13 @@ public partial class PreferencesWindow : Window
     private void SaveClick(object sender, RoutedEventArgs e)
     {
         if (!SaveButton.IsEnabled) return;
+        // Replace the previous file error on retry. Keep unrelated notices such as paused sending.
+        if (NoticeText.Text == Ui.UnableToSaveCheckPermissionsAnd)
+        {
+            Notice.BeginAnimation(OpacityProperty, null);
+            Notice.Visibility = Visibility.Collapsed;
+            NoticeText.Text = "";
+        }
         if (HasConflict)
         {
             Report(KeysPage, PinKey, Ui.UseDifferentShortcutsForCaptureAnd);
