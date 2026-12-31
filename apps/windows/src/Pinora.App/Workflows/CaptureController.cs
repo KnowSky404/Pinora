@@ -499,7 +499,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             Task<bool> Submit() => Output(selection with { Action = action }, rendered, token,
                 Preferences with { Format = initial.Format, JpegQuality = initial.JpegQuality });
             return overlays == null ? Submit() : overlays.WithoutOverlays(Submit);
-        }, initial);
+        }, initial, commandKeys: overlays?.CommandKeys);
     }
 
     internal EditorWindow RecoveryEditor(Selection selection, BitmapSource bitmap)

@@ -83,11 +83,14 @@ public partial class EditorWindow : Window
 
     internal AnnotationLayer Layer { get; }
     private readonly Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output;
+    private readonly CommandKeyState commandKeys;
     private MarkTool Tool { get; set; }
 
     internal EditorWindow(BitmapSource bitmap, Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output,
-        CapturePreferences? preferences = null, AnnotationLayer? existing = null)
+        CapturePreferences? preferences = null, AnnotationLayer? existing = null, CommandKeyState? commandKeys = null)
     {
+        this.commandKeys = commandKeys ?? new();
+        this.commandKeys.Attach(this);
         toolbarLayout = preferences?.EffectiveToolbar ?? ToolbarLayout.Default;
         captureShortcut = preferences?.Shortcut?.ToString();
         pinShortcut = preferences?.PinShortcut?.ToString();
@@ -549,23 +552,24 @@ public partial class EditorWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (!HandleLocalInput(e)) HandleEditorKey(e);
+        bool repeat = commandKeys.IsRepeat(e);
+        if (!HandleLocalInput(e, repeat)) HandleEditorKey(e, repeat);
     }
 
     private AnnotationSurface? FocusedCanvas =>
         Keyboard.FocusedElement is AnnotationSurface { IsVisible: true } view && drawing.Views.Contains(view) ? view : null;
 
-    private void HandleEditorKey(KeyEventArgs e)
+    private void HandleEditorKey(KeyEventArgs e, bool repeat)
     {
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
             Keyboard.FocusedElement is not (TextBox or ComboBox) &&
             pendingEffect == null && Mouse.Captured == null && Workspace.IsEnabled)
         {
             e.Handled = true;
-            if (!e.IsRepeat) ToggleToolDetails();
+            if (!repeat) ToggleToolDetails();
             return;
         }
-        if (IgnoreToolbarKey(e) && (e.Key == Key.Escape ||
+        if ((repeat || Keyboard.Modifiers != ModifierKeys.None) && (e.Key == Key.Escape ||
             e.Key is Key.Enter or Key.Space && Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase))
         {
             e.Handled = true;
@@ -598,7 +602,7 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
-        if (HandleSelectionKey(e))
+        if (HandleSelectionKey(e, repeat))
         {
             e.Handled = true;
             return;
@@ -635,7 +639,7 @@ public partial class EditorWindow : Window
             }
             else if (e.Key == Key.S)
             {
-                if (!e.IsRepeat) Finish(CaptureAction.QuickSave);
+                if (!repeat) Finish(CaptureAction.QuickSave);
             }
             else return;
             e.Handled = true;
@@ -648,9 +652,9 @@ public partial class EditorWindow : Window
         {
             case Key.Z: History(false); break;
             case Key.Y: History(true); break;
-            case Key.T: if (!e.IsRepeat) Finish(CaptureAction.Pin); break;
-            case Key.C: if (!e.IsRepeat) Finish(CaptureAction.Copy); break;
-            case Key.S: if (!e.IsRepeat) Finish(CaptureAction.Save); break;
+            case Key.T: if (!repeat) Finish(CaptureAction.Pin); break;
+            case Key.C: if (!repeat) Finish(CaptureAction.Copy); break;
+            case Key.S: if (!repeat) Finish(CaptureAction.Save); break;
             default: return;
         }
         e.Handled = true;

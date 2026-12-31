@@ -377,14 +377,15 @@ public partial class EditorWindow
             ? (Ui.Chinese ? "已展开" : "Expanded") : (Ui.Chinese ? "已收起" : "Collapsed"));
     }
 
-    internal void InlineKey(KeyEventArgs e)
+    internal void InlineKey(KeyEventArgs e, CommandKeyState? hostKeys = null)
     {
+        bool repeat = (hostKeys ?? commandKeys).IsRepeat(e);
         if (!IsEnabled) { e.Handled = true; return; }
-        if (HandleLocalInput(e)) return;
-        HandleEditorKey(e);
+        if (HandleLocalInput(e, repeat)) return;
+        HandleEditorKey(e, repeat);
         if (e.Handled || e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None ||
             Keyboard.FocusedElement is TextBox or System.Windows.Controls.Primitives.ButtonBase or ComboBox || surface.IsMouseCaptured) return;
         e.Handled = true;
-        if (!e.IsRepeat) Finish(applyToPin ? CaptureAction.Pin : CaptureAction.Copy);
+        if (!repeat) Finish(applyToPin ? CaptureAction.Pin : CaptureAction.Copy);
     }
 }

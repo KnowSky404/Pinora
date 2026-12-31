@@ -103,6 +103,8 @@
 
 ## develop · 0.10.0-alpha.10 · 设置与输出，未发布
 
+- 同步主线 [RC.5 先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)。修复截图和标注中切换组合后的误输出或删除，保护进出回放、精调、贴图菜单和图库按钮。先松开动作键后可以再次执行。
+
 - 在最近图片里识别文字后，关闭结果即可继续处理下一张，原来的筛选、排序和滚动位置还在。
 
 - 同步主线 [RC.4 历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)。修复 Ctrl+Q、Shift+Q 误快存与 Ctrl+P 误贴图。按 Ctrl+T 可贴出当前范围。

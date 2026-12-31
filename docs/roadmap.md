@@ -33,6 +33,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 同步 [RC.5 先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)，检查跨窗口长按、贴图原文和图库移除。
+
 - Alpha.10 [从最近图片连续识别文字 O1–O4](../specs/features/windows-recent-ocr-return.md) 关闭本机识别后继续查看同一图库，保留筛选、名称草稿和预览位置。
 
 - Alpha.10 同步 [RC.4 历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)，复查意外组合、长按、聚焦按钮和历史局部输出。
