@@ -35,6 +35,8 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [按住 F2 时的取色与重试 FC1–FC6](../specs/features/windows-color-key-release.md) 保持取色、切换放大镜、重选和图库改名的单次触发，忙后可重试。
+
 - Alpha.10 同步 [RC.6 输入框返回与遮盖保护 EF1–EF5](../specs/features/windows-field-escape.md)，保留预览版的画布焦点处理和导出摘要，补齐长按与明确复制后的像素检查。
 
 - Alpha.10 [历史回放的键盘提示 K1–K4](../specs/features/windows-replay-accessibility.md) 覆盖 11 个图标的键盘聚焦、辅助信息和已知冲突。
