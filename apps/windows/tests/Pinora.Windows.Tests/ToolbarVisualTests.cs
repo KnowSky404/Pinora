@@ -501,14 +501,18 @@ public sealed class ToolbarVisualTests
             button.SetPressed(true);
             host.UpdateLayout();
             Assert.True(button.IsPressed);
+            var face = Assert.IsType<Border>(button.Template.FindName("Face", button));
+            Assert.Same(host.Resources["Selected"], face.Background);
             AssertPrimaryFocus(button);
             foreach (var key in Appearance.Palette(false).Keys)
                 host.Resources[key] = Appearance.ContrastBrush(key);
             host.UpdateLayout();
+            Assert.Same(SystemColors.WindowBrush, face.Background);
             Assert.Same(SystemColors.WindowTextBrush, button.Foreground);
             Assert.Same(SystemColors.WindowTextBrush, FocusRing(button).BorderBrush);
             button.SetPressed(false);
             host.UpdateLayout();
+            Assert.Same(SystemColors.HighlightBrush, face.Background);
             Assert.Same(SystemColors.HighlightTextBrush, FocusRing(button).BorderBrush);
         }
         finally { host.Close(); }
