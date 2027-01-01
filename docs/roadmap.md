@@ -1,25 +1,23 @@
 # Pinora 路线图
 
+## Windows 0.10.0-alpha.11 · 待验收
+
+本次聚合上一候选后的开发批次。优先验证一张图从开始截图、标注、取消再试到整理和识别的完整过程。主线六批维护修复均已单独同步。保留两个安装身份和既有数据格式。
+
+[分线变更和集成证据](windows-changes.md) · [Windows 设备验收](verification.md) · [使用指南](usage.md)
+
 ## Windows 0.10 · 多屏与交互
 
-- Alpha.10 [首次截图与入镜范围 S1–S4](../specs/features/windows-first-capture.md) 让用户在首次点击前看清设置是否入镜、延时和取消方法。
-- Alpha.10 [主按钮的键盘焦点 F1–F4](../specs/features/windows-primary-focus.md) 区分当前焦点和默认操作，保障按钮按下时仍看得清文字。
-
-- Alpha.10 [设置中的版本标识 D1–D4](../specs/features/windows-settings-edition.md) 从设置页识别当前安装的版本，区分本机应用与检查更新的范围。
-
-- Alpha.10 [快捷键注册失败时的定位 H1–H4](../specs/features/windows-shortcut-registration.md) 保存时把焦点返回实际未注册的动作，保留草稿和原绑定。
-
-- Alpha.10 [托盘命令可用性 U1–U4](../specs/features/windows-tray-availability.md) 在操作冲突发生前说明原因，按实际状态保留区域截图、恢复和退出。
-
-- Alpha.10 [回放来源提示 R1–R4](../specs/features/windows-replay-origin.md) 在回放中从标注返回或清除快照时，逐屏说明当前来源和 F5 刷新方法。
-
-- Alpha.10 [选区尺寸与操作提示 G1–G4](../specs/features/windows-selection-guidance.md) 在悬停窗口和框选完成时说明下一步操作，提示跟随 Enter 设置和焦点。
-
-- Alpha.10 [贴图处理状态与输出 B1–B4](../specs/features/windows-pin-busy-title.md) 让复制和反色期间的窗口名称反映实际忙状态，保留失败重试和关闭取消。
-
-- Alpha.10 [操作栏快捷键 S1–S4](../specs/features/windows-toolbar-shortcuts.md) 在菜单右侧和辅助功能中说明框选、编辑与贴图原位标注的固定操作键。
-
-- Alpha.10 同步 [RC.2 色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，额外验证整图缩略、继续编辑和完整输出。
+- Alpha.11 [首次截图与入镜范围 S1–S4](../specs/features/windows-first-capture.md) 让用户在首次点击前看清设置是否入镜、延时和取消方法。
+- Alpha.11 [主按钮的键盘焦点 F1–F4](../specs/features/windows-primary-focus.md) 区分当前焦点和默认操作，保障按钮按下时仍看得清文字。
+- Alpha.11 [设置中的版本标识 D1–D4](../specs/features/windows-settings-edition.md) 从设置页识别当前安装的版本，区分本机应用与检查更新的范围。
+- Alpha.11 [快捷键注册失败时的定位 H1–H4](../specs/features/windows-shortcut-registration.md) 保存时把焦点返回实际未注册的动作，保留草稿和原绑定。
+- Alpha.11 [托盘命令可用性 U1–U4](../specs/features/windows-tray-availability.md) 在操作冲突发生前说明原因，按实际状态保留区域截图、恢复和退出。
+- Alpha.11 [回放来源提示 R1–R4](../specs/features/windows-replay-origin.md) 在回放中从标注返回或清除快照时，逐屏说明当前来源和 F5 刷新方法。
+- Alpha.11 [选区尺寸与操作提示 G1–G4](../specs/features/windows-selection-guidance.md) 在悬停窗口和框选完成时说明下一步操作，提示跟随 Enter 设置和焦点。
+- Alpha.11 [贴图处理状态与输出 B1–B4](../specs/features/windows-pin-busy-title.md) 让复制和反色期间的窗口名称反映实际忙状态，保留失败重试和关闭取消。
+- Alpha.11 [操作栏快捷键 S1–S4](../specs/features/windows-toolbar-shortcuts.md) 在菜单右侧和辅助功能中说明框选、编辑与贴图原位标注的固定操作键。
+- Alpha.11 同步 [RC.2 色卡与贴图方向保护 L1–L4](../specs/features/windows-pin-card-protection.md)，额外验证整图缩略、继续编辑和完整输出。
 
 - Alpha.10 同步 [RC10 的最大化贴图恢复](../specs/features/windows-maximized-pins.md)，检查工具栏主动聚焦和被动显示。
 
@@ -38,40 +36,24 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
-- Alpha.10 [按住 F2 时的取色与重试 FC1–FC6](../specs/features/windows-color-key-release.md) 保持取色、切换放大镜、重选和图库改名的单次触发，忙后可重试。
-
-- Alpha.10 同步 [RC.6 输入框返回与遮盖保护 EF1–EF5](../specs/features/windows-field-escape.md)，保留预览版的画布焦点处理和导出摘要，补齐长按与明确复制后的像素检查。
-
-- Alpha.10 [历史回放的键盘提示 K1–K4](../specs/features/windows-replay-accessibility.md) 覆盖 11 个图标的键盘聚焦、辅助信息和已知冲突。
-
-- Alpha.10 [最近图片空状态与存储提示 V1–V4](../specs/features/windows-recent-empty-state.md) 用双语空状态说明如何看到下一张图片，区分关闭窗口和停用记录，优先提示自动暂存异常。
-- Alpha.10 [自动暂存警示与清理确认 Q1–Q4](../specs/features/windows-cache-warning.md) 让已选图片旁的暂存警示持续可见，清理前说明写入挂起或旧文件残留的风险。
-
-- Alpha.10 同步 [RC.5 先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)，检查跨窗口长按、贴图原文和图库移除。
-
-- Alpha.10 [从最近图片连续识别文字 O1–O4](../specs/features/windows-recent-ocr-return.md) 关闭本机识别后继续查看同一图库，保留筛选、名称草稿和预览位置。
-
-- Alpha.10 同步 [RC.4 历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)，复查意外组合、长按、聚焦按钮和历史局部输出。
-
-- Alpha.10 [加星和改名后的图库选择 R1–R4](../specs/features/windows-recent-metadata-selection.md) 支持一边整理图片一边加星、改名或继续多选，避免误操作其他图片。
-
-- Alpha.10 [标注时的全局快捷键冲突 A1–A5](../specs/features/windows-editor-shortcut-conflicts.md) 标注按钮、菜单、选择提示和取消另存的状态栏按同一规则显示可用按键。
-
-- Alpha.10 [另存取消后的提示 C1–C4](../specs/features/windows-save-cancel-hint.md) 取消文件选择后说明原图仍可编辑，提示可用的复制与保存操作。
-
-- Alpha.10 [绘图颜色输入框的 Esc 键 P1–P4](../specs/features/windows-ink-escape.md) 在绘图色值输入框按 Esc 后回到原画布，保留遮盖、输入和折线。
-
-- Alpha.10 [导出输入框的 Esc 键 E1–E4](../specs/features/windows-export-escape.md) 在导出输入框按 Esc 时保留已有遮盖、折线和输入，回到画布后可继续编辑。
-
-- Alpha.10 同步 [RC.3 重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md)，保留正在编辑的草稿和效果确认，复查多屏轮选与长按输出。
-
-- Alpha.10 [折线换工具与输出按键 P1–P4、B1](../specs/features/windows-annotation-keys.md) 在切换工具时保留有效折线，避免长按连续复制或保存。
-
-- Alpha.10 同步 [主线标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)，复查属性编辑、删除、撤销及输出像素。
-
-- Alpha.10 [截图与标注快捷键 K1–K4](../specs/features/windows-capture-guide.md) 从设置页说明框选与标注两阶段的常用按键和生效偏好。
-
-- Alpha.10 [最近图片排序与选择 G1–G4](../specs/features/windows-recent-selection.md) 支持在单选、多选或空选时调整排列顺序，保留预览位置和未保存的名称。
+- Alpha.11 [按住 F2 时的取色与重试 FC1–FC6](../specs/features/windows-color-key-release.md) 保持取色、切换放大镜、重选和图库改名的单次触发，忙后可重试。
+- Alpha.11 同步 [RC.6 输入框返回与遮盖保护 EF1–EF5](../specs/features/windows-field-escape.md)，保留预览版的画布焦点处理和导出摘要，补齐长按与明确复制后的像素检查。
+- Alpha.11 [历史回放的键盘提示 K1–K4](../specs/features/windows-replay-accessibility.md) 覆盖 11 个图标的键盘聚焦、辅助信息和已知冲突。
+- Alpha.11 [最近图片空状态与存储提示 V1–V4](../specs/features/windows-recent-empty-state.md) 用双语空状态说明如何看到下一张图片，区分关闭窗口和停用记录，优先提示自动暂存异常。
+- Alpha.11 [自动暂存警示与清理确认 Q1–Q4](../specs/features/windows-cache-warning.md) 让已选图片旁的暂存警示持续可见，清理前说明写入挂起或旧文件残留的风险。
+- Alpha.11 同步 [RC.5 先松修饰键时的输出和删除 O1–O6](../specs/features/windows-command-key-release.md)，检查跨窗口长按、贴图原文和图库移除。
+- Alpha.11 [从最近图片连续识别文字 O1–O4](../specs/features/windows-recent-ocr-return.md) 关闭本机识别后继续查看同一图库，保留筛选、名称草稿和预览位置。
+- Alpha.11 同步 [RC.4 历史图片回放按键 H1–H4](../specs/features/windows-history-replay-keys.md)，复查意外组合、长按、聚焦按钮和历史局部输出。
+- Alpha.11 [加星和改名后的图库选择 R1–R4](../specs/features/windows-recent-metadata-selection.md) 支持一边整理图片一边加星、改名或继续多选，避免误操作其他图片。
+- Alpha.11 [标注时的全局快捷键冲突 A1–A5](../specs/features/windows-editor-shortcut-conflicts.md) 标注按钮、菜单、选择提示和取消另存的状态栏按同一规则显示可用按键。
+- Alpha.11 [另存取消后的提示 C1–C4](../specs/features/windows-save-cancel-hint.md) 取消文件选择后说明原图仍可编辑，提示可用的复制与保存操作。
+- Alpha.11 [绘图颜色输入框的 Esc 键 P1–P4](../specs/features/windows-ink-escape.md) 在绘图色值输入框按 Esc 后回到原画布，保留遮盖、输入和折线。
+- Alpha.11 [导出输入框的 Esc 键 E1–E4](../specs/features/windows-export-escape.md) 在导出输入框按 Esc 时保留已有遮盖、折线和输入，回到画布后可继续编辑。
+- Alpha.11 同步 [RC.3 重做与待应用标注 H1–H4](../specs/features/windows-annotation-redo.md)，保留正在编辑的草稿和效果确认，复查多屏轮选与长按输出。
+- Alpha.11 [折线换工具与输出按键 P1–P4、B1](../specs/features/windows-annotation-keys.md) 在切换工具时保留有效折线，避免长按连续复制或保存。
+- Alpha.11 同步 [主线标注焦点修复 A1–A4](../specs/features/windows-annotation-delete.md)，复查属性编辑、删除、撤销及输出像素。
+- Alpha.11 [截图与标注快捷键 K1–K4](../specs/features/windows-capture-guide.md) 从设置页说明框选与标注两阶段的常用按键和生效偏好。
+- Alpha.11 [最近图片排序与选择 G1–G4](../specs/features/windows-recent-selection.md) 支持在单选、多选或空选时调整排列顺序，保留预览位置和未保存的名称。
 
 - Alpha.10 同步 [RC14 的日期兼容 D1–D3](../specs/features/windows-recent-calendar.md)，核对不同系统日历下的近期图片搜索。
 - Alpha.10 [无损 WebP 分段编码 W1–W3](../specs/features/windows-webp-strips.md)限制临时像素分配，对比旧编码字节和独立解码结果。
@@ -89,9 +71,8 @@
 
 ## Windows 0.10 · 远程服务与代理
 
-- Alpha.10 [远程翻译原文检查 I1–I4](../specs/features/windows-translation-input.md) 在进入确认前指出不可发送的原文，保留独立测试样例的能力。
-
-- Alpha.10 [本机翻译重试 T1–T4](../specs/features/windows-translation-retry.md) 保留上次译文和选段，参数变更时清除旧结果。
+- Alpha.11 [远程翻译原文检查 I1–I4](../specs/features/windows-translation-input.md) 在进入确认前指出不可发送的原文，保留独立测试样例的能力。
+- Alpha.11 [本机翻译重试 T1–T4](../specs/features/windows-translation-retry.md) 保留上次译文和选段，参数变更时清除旧结果。
 
 - Alpha.10 同步 [RC13 的样图测试 S1–S3](../specs/features/windows-retain-ocr-result.md)，在测试 OCR 模型时保留有效识别结果，不将截图和已有文字放入样例请求。
 - Alpha.10 在 [MicroBin 复查 Q1–Q4](../specs/features/windows-receipt-controls.md) 中保留取消后的回执，并在复查前允许修改自动复制选择。
